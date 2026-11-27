@@ -1,0 +1,33 @@
+---
+description: ServiceOps AI hackathon project context and phase boundaries
+alwaysApply: true
+---
+
+# ServiceOps AI — Project
+
+**Product:** Agentic operations command center for US field service SMBs (HVAC first).  
+**Tagline:** Understand. Plan. Act. Recover.
+
+## Data & compliance
+
+- Synthetic/public demo data only — never SSI or real client data.
+- LiteLLM gateway for runtime LLM; Sonnet (reasoning) + Haiku (fast).
+- $25 LLM budget — avoid burn during dev; no LLM calls in Phase 1 scaffolding.
+
+## Stack (do not expand without approval)
+
+Next.js App Router · TypeScript strict · Tailwind · Shadcn · Supabase · Zod · OpenAI SDK · custom TS orchestration · npm · Vercel.
+
+**Avoid:** LangGraph, Docker, Redis, Celery, microservices, extra backends.
+
+## Source layout
+
+Use `src/app`, `src/components`, `src/features`, `src/lib/{agents,tools,workflows,llm,db,security,validation}`, `src/types`, `docs/`, `supabase/`, `tests/`.
+
+## Phasing
+
+Check `docs/IMPLEMENTATION_PLAN.md`. Distinguish **implemented** vs **planned** in docs and UI copy. Do not implement auth, payments, voice, or CRM in early phases unless requested.
+
+## Submission
+
+Public GitHub + public Vercel; judges see agent steps and tool evidence — not chain-of-thought.

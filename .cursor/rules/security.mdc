@@ -1,0 +1,27 @@
+---
+description: Security and secrets handling
+alwaysApply: true
+---
+
+# Security
+
+## Secrets
+
+- Never hardcode, log, print, or commit API keys.
+- `.env*` gitignored; only `.env.example` with empty placeholders.
+- `SUPABASE_SERVICE_ROLE_KEY` server-only — never import in client components.
+
+## Sessions
+
+- Demo sessions must be isolated (`demo_session_id` on all operational queries — Phase 2).
+- Validate all inputs and tool arguments with Zod.
+
+## Data
+
+- Synthetic demo data only.
+- No destructive tools without approval gates and audit rows.
+
+## Agent safety
+
+- No unrestricted filesystem or shell tools for agents.
+- Do not access paths outside the workspace.

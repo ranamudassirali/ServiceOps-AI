@@ -1,0 +1,27 @@
+---
+description: UI and UX standards for the operations console
+globs: src/**/*.tsx,src/app/**/*.css
+alwaysApply: false
+---
+
+# Design
+
+## Visual
+
+- Enterprise SaaS — light theme, neutral surfaces, teal/blue primary.
+- Minimal gradients; consistent spacing; accessible contrast.
+- Shadcn components in `src/components/ui/`; layout in `src/components/layout/`.
+
+## UX
+
+- Clear empty, loading, success, and error states (Phase 2+ screens).
+- Responsive: sidebar on desktop, sheet nav on mobile.
+- Judges: demo without mandatory signup; isolated synthetic sessions.
+
+## Agent UI
+
+Mission Control displays step timeline and tool evidence — concise, auditable, not chat spam.
+
+## Copy
+
+Mark unimplemented modules as **Planned** / **Soon** (see nav badges).

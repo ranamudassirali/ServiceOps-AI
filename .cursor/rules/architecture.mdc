@@ -1,0 +1,34 @@
+---
+description: Architecture patterns for workflows, tools, and server boundaries
+globs: src/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Architecture
+
+## Server vs client
+
+- API keys, LiteLLM, and Supabase **service role** — server-only (`src/lib/llm`, route handlers).
+- Browser uses public anon key only when needed (Phase 2+), scoped by demo session.
+
+## Orchestration (planned)
+
+- Workflows live in `src/lib/workflows/` with typed state.
+- Agents in `src/lib/agents/` return Zod-validated structured output.
+- Tools in `src/lib/tools/` are deterministic; register with per-agent allowlists.
+- Supervisor validates before schedule/DB writes.
+
+## Workflows
+
+- **A:** Booking — intake → triage → tools → supervisor → book.
+- **B:** Recovery — impact → recovery plan → approval → schedule update (signature).
+
+Reuse agents and tools across A and B.
+
+## Errors
+
+Fail gracefully; persist run state; surface concise errors in Mission Control UI.
+
+## Vercel
+
+Prefer Route Handlers and server modules compatible with serverless limits — no long-lived workers.

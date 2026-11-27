@@ -1,36 +1,55 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ServiceOps AI
 
-## Getting Started
+**Tagline:** Understand. Plan. Act. Recover.
 
-First, run the development server:
+Agentic AI operations command center for US field service businesses (initial focus: HVAC). Built for the **SSI Agent-A-Thon 2026** hackathon.
+
+## Status
+
+| Area | Phase 1 (this repo state) | Later phases |
+|------|---------------------------|--------------|
+| Next.js app shell & landing | **Implemented** | — |
+| Multi-agent workflows | Planned | Phase 2+ |
+| Supabase persistence | Planned | Phase 2+ |
+| LiteLLM live calls | Config only | Phase 2+ (budget-aware) |
+
+## Local development
 
 ```bash
+npm install
+cp .env.example .env.local   # add secrets locally only
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) for the product landing page. Use **Open console** or `/overview` for the dashboard shell.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | Purpose |
+|---------|---------|
+| `npm run dev` | Development server |
+| `npm run build` | Production build |
+| `npm run start` | Production server |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | TypeScript (`strict`) |
 
-## Learn More
+## Documentation
 
-To learn more about Next.js, take a look at the following resources:
+- [docs/PRD.md](docs/PRD.md) — product requirements
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system design
+- [docs/AGENTS.md](docs/AGENTS.md) — agent roles and tools
+- [docs/DATABASE.md](docs/DATABASE.md) — planned Supabase schema
+- [docs/UI_DESIGN.md](docs/UI_DESIGN.md) — UI principles
+- [docs/HACKATHON_RULES.md](docs/HACKATHON_RULES.md) — compliance constraints
+- [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) — phased delivery
+- [docs/TESTING.md](docs/TESTING.md) — test strategy
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Security
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Never commit `.env`, API keys, or Supabase service role keys.
+- Use **synthetic/demo data only** — no SSI or real client data.
+- Runtime LLM access must use the organizer **LiteLLM** gateway (see `.env.example`).
 
-## Deploy on Vercel
+## License
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Hackathon submission — confirm license before public reuse.

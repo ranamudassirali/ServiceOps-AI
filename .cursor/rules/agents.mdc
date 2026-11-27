@@ -1,0 +1,33 @@
+---
+description: Agent and tool design standards
+globs: src/lib/agents/**/*,src/lib/tools/**/*,src/lib/workflows/**/*
+alwaysApply: false
+---
+
+# Agents & Tools
+
+## Agent roster (LLM)
+
+Planner · Intake · Triage · Recovery · Supervisor · Communication — no extra agents for show.
+
+## Models
+
+- **Sonnet:** planning, recovery strategies, supervisor review.
+- **Haiku:** extraction, classification, simple customer copy.
+
+## Tools
+
+Implement pricing, scheduling, eligibility, and DB ops in TypeScript — not via LLM.
+
+## Outputs
+
+- Zod schemas for every agent step output.
+- UI shows **decision summary + tool execution log** — never private chain-of-thought.
+
+## Permissions
+
+Orchestrator enforces tool allowlists per agent. Reject unknown or destructive calls.
+
+## Replanning
+
+Bounded replan attempts; escalate to human approval on repeated failure or high risk.
