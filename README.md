@@ -9,9 +9,9 @@ Agentic AI operations command center for US field service businesses (initial fo
 | Area | Phase 1 (this repo state) | Later phases |
 |------|---------------------------|--------------|
 | Next.js app shell & landing | **Implemented** | — |
-| Multi-agent workflows | Planned | Phase 2+ |
-| Supabase persistence | Planned | Phase 2+ |
-| LiteLLM live calls | Config only | Phase 2+ (budget-aware) |
+| Multi-agent workflows | Planned | Phase 3+ |
+| Supabase persistence | **Phase 2** (migrations + tools) | Connect + run SQL |
+| LiteLLM live calls | Config only | Phase 3+ (budget-aware) |
 
 ## Local development
 
@@ -32,6 +32,7 @@ Open [http://localhost:3000](http://localhost:3000) for the product landing page
 | `npm run start` | Production server |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript (`strict`) |
+| `npm run test` | Vitest unit tests |
 
 ## Documentation
 

@@ -19,24 +19,19 @@
 | Supervisor | Validate plans, tool results, policy fit | Sonnet |
 | Communication | Customer-facing drafts and confirmations | Haiku |
 
-## Shared deterministic tools (planned)
+## Shared deterministic tools (Phase 2 ✅)
 
-- Customer lookup/creation
-- Service area validation
-- Business policy retrieval
-- Price calculation
-- Technician eligibility
-- Availability checking
-- Appointment creation
-- Scheduling conflict validation
-- Impact analysis
-- Recovery plan validation
-- Schedule updates
-- Notification creation
+Registered in `src/lib/tools/registry.ts`:
 
-## Tool permissions (planned)
+- Customer: `findCustomer`, `createCustomer`, `validateServiceArea`
+- Policy/pricing: `getBusinessPolicies`, `getServiceDetails`, `calculateServiceQuote`
+- Scheduling: `getAvailableSlots`, `getEligibleTechnicians`, `rankEligibleTechnicians`, `validateBooking`, `createBooking`
+- Recovery: `getAffectedAppointments`, `markTechnicianUnavailable`, `generateRecoveryCandidates`, `validateRecoveryPlan`, `applyRecoveryPlan`
+- Comms/metrics: `createNotification`, `calculateBusinessImpact`
 
-Each agent receives an allowlisted subset. The orchestrator rejects unknown or out-of-scope tool calls before execution.
+## Tool permissions (Phase 2 ✅)
+
+`ToolPermission` codes + per-agent allowlists (`plannerAllowlist`, `schedulingAllowlist`, `recoveryAllowlist`). Phase 3 orchestrator will enforce before execution.
 
 ## Orchestration capabilities (target)
 
@@ -44,4 +39,8 @@ Typed workflow state · structured outputs · conditional routing · cross-agent
 
 ## Phase 1
 
-Types in `src/types/` and documentation only — **no agent runtime yet**.
+Types in `src/types/` and documentation only.
+
+## Phase 2
+
+Tool registry and deterministic implementations only — **no live LLM agent runtime yet**.

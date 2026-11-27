@@ -12,6 +12,11 @@ const serverEnvSchema = z.object({
   SUPABASE_ANON_KEY: z.string().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
   AGENT_MODE: z.enum(["demo", "development", "production"]).default("demo"),
+  /** When set, POST /api/demo/session requires matching `x-demo-init-key` header. */
+  DEMO_INIT_API_KEY: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().min(16).optional(),
+  ),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -27,5 +32,6 @@ export function getServerEnv(): ServerEnv {
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     AGENT_MODE: process.env.AGENT_MODE,
+    DEMO_INIT_API_KEY: process.env.DEMO_INIT_API_KEY,
   });
 }

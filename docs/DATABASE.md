@@ -1,6 +1,6 @@
 # Database (Supabase PostgreSQL)
 
-**Status:** Planned for Phase 2. Phase 1 does not connect to Supabase.
+**Status:** Phase 2 implemented (migrations + server tools). Apply SQL manually before first demo init.
 
 ## Data policy
 
@@ -8,30 +8,64 @@
 - No SSI internal or real customer PII.
 - Service role key **server-only**; never expose to the browser.
 
-## Planned core entities
+## Entities (implemented)
 
-| Entity | Purpose |
-|--------|---------|
-| `demo_sessions` | Isolated judge/demo tenant scope |
-| `customers` | Synthetic customer records |
-| `technicians` | Skills, territories, calendars |
-| `appointments` | Booked visits |
-| `workflow_runs` | Execution metadata and phase |
-| `agent_steps` | Ordered agent decisions (summary text) |
-| `tool_executions` | Tool name, args hash, result summary |
+| Table | Purpose |
+|-------|---------|
+| `demo_sessions` | Opaque token + judge session metadata |
+| `businesses` | Texas Comfort HVAC profile + service area JSON |
+| `customers` | Synthetic customers (30 per seeded session) |
+| `technicians` | 12 technicians, status incl. unavailable |
+| `technician_skills` | Skill codes + certification level |
+| `technician_shifts` | Local shift windows (America/Chicago) |
+| `services` | Approved catalogue (prices in cents) |
+| `business_policies` | Structured policy JSON |
+| `service_requests` | Intake records (Phase 3 workflows) |
+| `appointments` | Booked visits + GiST overlap constraint |
+| `estimates` | Inspection-required jobs |
+| `disruptions` | Technician unavailability |
+| `recovery_plans` | Proposed/applied reassignment JSON |
 | `approvals` | Human approval queue |
-| `notifications` | Outbound message records |
+| `workflow_runs` | Workflow execution metadata (Phase 3) |
+| `agent_steps` | Agent decision summaries (Phase 3) |
+| `tool_executions` | Tool audit + idempotency |
+| `notifications` | Simulated outbox (no real SMS/email) |
 
-## Row-level access (planned)
+All operational tables include `demo_session_id` with FK to `demo_sessions`.
 
-- All operational tables keyed by `demo_session_id`.
-- API handlers derive session from cookie or demo link token.
-- Prevent cross-session reads/writes at the query layer.
+## Session isolation
 
-## Migrations
+- Server generates `session_token` and sets HTTP-only cookie `serviceops_demo_session`.
+- Handlers resolve session from cookie only — **not** from client-supplied session IDs in bodies.
+- Reset deletes rows scoped to the current session, then re-seeds.
+- Child-row triggers enforce matching `demo_session_id` across FKs.
 
-SQL migrations will live under `supabase/migrations/` when Phase 2 starts. See `supabase/README.md`.
+## Row-level security
 
-## Phase 1
+RLS is **enabled** on all application tables with **no** anon/authenticated policies. The Next.js server uses the service role (bypasses RLS). Direct PostgREST access from the browser is denied by default.
 
-Environment variable names only in `.env.example`.
+## Booking & recovery transactions
+
+- **Booking:** `createBooking` validates constraints, then inserts with `idempotency_key`; duplicate keys return the existing row. Overlaps are blocked by exclusion constraint `appointments_no_overlap_active`.
+- **Recovery:** `generateRecoveryCandidates` writes a `recovery_plans` row; `applyRecoveryPlan` requires an `approvals` row with `status = approved` and re-validates conflicts before per-appointment updates.
+
+## Migrations (apply in order)
+
+1. `supabase/migrations/20251127000001_initial_schema.sql`
+2. `supabase/migrations/20261127000002_service_role_grants.sql` — required for server `service_role` DML; **no** privileges for `anon` / `authenticated`
+
+See `supabase/README.md` for SQL Editor instructions.
+
+## Privileges
+
+RLS is enabled on all application tables. API access uses the **service role** from the server only. After creating tables, you must apply the grants migration so `service_role` has `USAGE` on schema `public` and table-level DML grants (otherwise PostgREST returns permission denied).
+
+## Monetary & time rules
+
+- Prices stored as **integer cents**.
+- Timestamps stored in **UTC**; business timezone `America/Chicago` on `businesses`.
+- Appointment overlap prevention uses `tstzrange` + `btree_gist`.
+
+## Phase 3 (planned)
+
+Workflow runs will populate `workflow_runs`, `agent_steps`, and `tool_executions` during live agent execution.

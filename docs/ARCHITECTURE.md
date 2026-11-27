@@ -15,7 +15,7 @@ Browser (React)
     ↓
 Next.js Route Handlers / Server Actions
     ↓
-Workflow engine (src/lib/workflows)  [planned]
+Workflow engine (src/lib/workflows)  [Phase 3]
     ↓
 Agents (src/lib/agents) → LLM (LiteLLM) + Tool registry (src/lib/tools)
     ↓
@@ -62,3 +62,11 @@ Budget: $25 LiteLLM cap — reserve ~$17 for judging window.
 - Next.js 16 + TypeScript strict + Tailwind + Shadcn UI
 - `getServerEnv()` and `createLlmClient()` scaffolding (no live LLM in Phase 1)
 - Dashboard navigation shell
+
+## Phase 2 implemented
+
+- Supabase schema migration + RLS (service-role server access)
+- Demo session cookie isolation + init/reset API routes
+- Texas Comfort HVAC seed (synthetic)
+- Deterministic business tools + Zod validation + tool registry (`src/lib/tools/registry.ts`)
+- Vitest unit tests for pricing, scheduling, recovery, service area

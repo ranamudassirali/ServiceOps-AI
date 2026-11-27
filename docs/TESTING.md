@@ -1,25 +1,41 @@
 # Testing Strategy
 
-## Phase 1
+## Phase 2 (implemented)
 
-Manual smoke:
+| Command | Purpose |
+|---------|---------|
+| `npm run test` | Vitest unit tests (no Supabase required) |
+| `npm run typecheck` | TypeScript strict |
+| `npm run lint` | ESLint |
+| `npm run build` | Production build |
+
+### Unit tests (`tests/unit/`)
+
+Pure deterministic logic:
+
+- Approved price / urgency surcharges
+- Service area validation
+- Technician skill matching
+- Appointment overlap detection
+- Recovery validation + business impact math
+
+### Integration tests (`tests/integration/`)
+
+- Vitest uses `dotenv` in `tests/setup/load-env.ts` to load `.env` and `.env.local` (Vitest’s `NODE_ENV=test` skips `@next/env` local files). **Credential values are never logged.**
+- `database.integration.test.ts` runs when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are present after load — both migrations applied, including `20261127000002_service_role_grants.sql`.
+- Without credentials, the suite is **skipped** (not counted as passes).
+- Integration tests create isolated `integration-test` demo sessions and delete them in `afterAll`.
+
+## Manual smoke
 
 - `/` landing renders
-- `/overview` shell navigation works
-- Mobile nav sheet opens
+- `POST /api/demo/session` returns 503 without Supabase; 200 after configuration
+- Dashboard shell navigation
 
-Automated (to add in Phase 2+):
-
-- `npm run typecheck`
-- `npm run lint`
-- `npm run build`
-
-## Phase 2+ targets
+## Phase 3+ targets
 
 | Layer | Approach |
 |-------|----------|
-| Tools | Unit tests with fixed fixtures (pricing, conflicts) |
-| Validation | Zod schema contract tests |
 | Workflows | Integration tests with mocked LLM |
 | API routes | Route handler tests |
 | E2E | Playwright: booking + recovery happy paths |
@@ -27,13 +43,8 @@ Automated (to add in Phase 2+):
 ## LLM testing
 
 - Use mocked OpenAI client in CI (no API spend)
-- Optional manual “smoke LLM” script outside CI with rate limits
-- Never log API keys or full prompts containing secrets
+- Never log API keys
 
 ## Data
 
-Tests must use **synthetic** fixtures only.
-
-## Directory
-
-`tests/` reserved for future automated suites. No tests required for Phase 1 acceptance.
+Tests use **synthetic** fixtures only.

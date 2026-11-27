@@ -1,6 +1,6 @@
 # Implementation Plan
 
-## Phase 1 — Foundation ✅ (current)
+## Phase 1 — Foundation ✅
 
 - [x] Next.js App Router + TypeScript strict + Tailwind + Shadcn
 - [x] Landing page + dashboard shell + nav placeholders
@@ -8,13 +8,16 @@
 - [x] Lint / typecheck / production build green
 - [ ] GitHub remote & Vercel deploy (await explicit approval)
 
-## Phase 2 — Data & tools
+## Phase 2 — Data & tools ✅ (current)
 
-- Supabase project + migrations (`demo_sessions`, core entities)
-- Seed synthetic HVAC dataset
-- Implement deterministic tools in `src/lib/tools/`
-- Zod schemas in `src/lib/validation/`
-- Server-only Supabase client
+- [x] SQL migration (`demo_sessions` + 17 entity tables, RLS, overlap constraint)
+- [x] Texas Comfort HVAC programmatic seed (init + session reset)
+- [x] HTTP-only demo session cookie + server-side scope
+- [x] Deterministic tools in `src/lib/tools/` + typed registry
+- [x] Zod schemas in `src/lib/validation/`
+- [x] Server-only Supabase client (build-safe without credentials)
+- [x] Vitest unit tests; optional Supabase integration test
+- [x] Remote Supabase project + migrations (incl. service_role grants; integration tests)
 
 ## Phase 3 — Orchestration & Workflow A
 
@@ -37,4 +40,4 @@
 
 ## Stop line
 
-Do **not** start Phase 2 automatically after Phase 1 without an explicit go-ahead.
+Do **not** start Phase 3 (live LLM agents) without explicit approval.
