@@ -19,11 +19,16 @@
 - [x] Vitest unit tests; optional Supabase integration test
 - [x] Remote Supabase project + migrations (incl. service_role grants; integration tests)
 
-## Phase 3 — Orchestration & Workflow A
+## Phase 3 — Orchestration & Workflow A ✅
 
-- Workflow engine + Planner/Intake/Triage/Supervisor/Communication agents
-- Mission Control UI for step/tool streaming
-- Service booking E2E with persisted appointment
+- [x] LiteLLM provider (`mock` default, `live` with `LLM_LIVE_ENABLED`)
+- [x] Planner / Intake / Triage / Supervisor agents + tool-calling loop
+- [x] Booking preparation workflow (proposal only — not final booking)
+- [x] Mission Control + Service Desk minimal UI
+- [x] Persisted `workflow_runs`, `agent_steps`, `tool_executions`
+- [x] Migration `20251127100003_phase3_workflow_statuses.sql`
+- [ ] Live LiteLLM smoke test (requires explicit approval)
+- [ ] Final appointment mutation (`createBooking`) — **Phase 4**
 
 ## Phase 4 — Workflow B (Recovery)
 
@@ -40,4 +45,8 @@
 
 ## Stop line
 
-Do **not** start Phase 3 (live LLM agents) without explicit approval.
+Do **not** start Phase 4 (transactional booking execution) without explicit approval.
+
+### Phase 2 technical debt (unchanged)
+
+- `createBooking` and `applyRecoveryPlan` are not fully atomic — transactional RPCs planned before Phases 4–5 execution.

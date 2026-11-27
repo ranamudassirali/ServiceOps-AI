@@ -66,6 +66,10 @@ RLS is enabled on all application tables. API access uses the **service role** f
 - Timestamps stored in **UTC**; business timezone `America/Chicago` on `businesses`.
 - Appointment overlap prevention uses `tstzrange` + `btree_gist`.
 
-## Phase 3 (planned)
+## Phase 3 (implemented)
 
-Workflow runs will populate `workflow_runs`, `agent_steps`, and `tool_executions` during live agent execution.
+- Extended `workflow_runs.status` values: `awaiting_clarification`, `awaiting_confirmation`, `escalated`
+- `provider_rate_events` for global LiteLLM rate limiting
+- Migration: `supabase/migrations/20251127100003_phase3_workflow_statuses.sql`
+
+Workflow runs populate `workflow_runs`, `agent_steps`, and `tool_executions` during booking preparation.

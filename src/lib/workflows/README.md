@@ -1,3 +1,12 @@
 # Workflows (Phase 3)
 
-Phase 2 provides deterministic tools and persistence only. Workflow state machines for booking (A) and recovery (B) will be implemented in Phase 3 under this directory.
+## Implemented
+
+- **Booking preparation** (`booking-preparation.ts`) — multi-agent intake → triage → deterministic proposal assembly → supervisor validation with bounded replanning (no `createBooking` in Phase 3).
+
+State persists in `workflow_runs.state_json` with audit rows in `agent_steps` and `tool_executions`.
+
+## Planned (Phase 4+)
+
+- Transactional booking execution (`createBooking` via RPC)
+- Recovery workflow B with approval gates

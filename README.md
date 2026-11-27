@@ -9,9 +9,9 @@ Agentic AI operations command center for US field service businesses (initial fo
 | Area | Phase 1 (this repo state) | Later phases |
 |------|---------------------------|--------------|
 | Next.js app shell & landing | **Implemented** | — |
-| Multi-agent workflows | Planned | Phase 3+ |
-| Supabase persistence | **Phase 2** (migrations + tools) | Connect + run SQL |
-| LiteLLM live calls | Config only | Phase 3+ (budget-aware) |
+| Multi-agent workflows | **Phase 3** (booking preparation) | Phase 4 execution |
+| Supabase persistence | **Phase 2** (migrations + tools) | Apply Phase 3 migration |
+| LiteLLM live calls | Mock default | Live via env + smoke test |
 
 ## Local development
 
@@ -44,6 +44,28 @@ Open [http://localhost:3000](http://localhost:3000) for the product landing page
 - [docs/HACKATHON_RULES.md](docs/HACKATHON_RULES.md) — compliance constraints
 - [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) — phased delivery
 - [docs/TESTING.md](docs/TESTING.md) — test strategy
+
+## Phase 3 verification (mock)
+
+1. Apply `supabase/migrations/20251127100003_phase3_workflow_statuses.sql`.
+2. `npm run dev` → **AI Service Desk** → Initialize session → Run booking preparation.
+3. Open **Mission Control** with the returned run ID.
+
+Default `LLM_EXECUTION_MODE=mock` — no LiteLLM credits consumed.
+
+### Live LiteLLM smoke test (explicit approval only)
+
+```bash
+# .env.local — do not commit
+LLM_EXECUTION_MODE=live
+LLM_LIVE_ENABLED=true
+# LITELLM_API_KEY already set locally
+```
+
+1. Restart dev server.
+2. Run one AC diagnostic example on Service Desk.
+3. Confirm Mission Control shows `executionMode: live` and token usage when returned.
+4. Revert to `LLM_EXECUTION_MODE=mock` after smoke.
 
 ## Security
 

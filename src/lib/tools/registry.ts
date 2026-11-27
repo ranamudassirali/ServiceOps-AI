@@ -11,6 +11,7 @@ import {
   getBusinessPolicies,
   getServiceDetails,
 } from "@/lib/tools/policies";
+import { listServiceCatalog } from "@/lib/tools/service-catalog";
 import {
   createBooking,
   getAvailableSlots,
@@ -45,6 +46,7 @@ import {
   validateBookingInputSchema,
   validateRecoveryPlanInputSchema,
   validateServiceAreaInputSchema,
+  listServiceCatalogInputSchema,
 } from "@/lib/validation/tools";
 
 export type ToolOperation = "read" | "write";
@@ -104,6 +106,15 @@ export const toolRegistry = {
     inputSchema: getServiceDetailsInputSchema,
     requiresHumanApproval: false,
     execute: (ctx, input) => getServiceDetails(ctx, input),
+  },
+  listServiceCatalog: {
+    name: "listServiceCatalog",
+    description: "List active approved services (code, name, short description) for the current demo session.",
+    operation: "read",
+    permission: ToolPermission.READ_SERVICES,
+    inputSchema: listServiceCatalogInputSchema,
+    requiresHumanApproval: false,
+    execute: (ctx, input) => listServiceCatalog(ctx, input),
   },
   calculateServiceQuote: {
     name: "calculateServiceQuote",

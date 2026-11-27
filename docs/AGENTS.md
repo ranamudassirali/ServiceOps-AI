@@ -2,45 +2,45 @@
 
 ## Design rules
 
-- Do not add LLM agents solely to increase agent count.
-- Prefer **deterministic tools** for math, eligibility, scheduling, and DB transactions.
-- Agents produce **structured outputs** validated with Zod.
-- **Supervisor** must cross-check critical actions before writes.
-- Display concise **decision summaries**; never show private reasoning.
+- Deterministic tools own pricing, eligibility, scheduling math, and DB writes.
+- Agents return **Zod-validated JSON** (parsed in `src/lib/agents/schemas.ts`).
+- Supervisor cross-checks proposals before customer confirmation.
+- UI shows summaries and tool evidence — not chain-of-thought.
 
-## LLM agents (planned)
+## LLM agents (Phase 3 implemented)
 
-| Agent | Responsibility | Typical model |
-|-------|----------------|---------------|
-| Planner | Decompose workflow, route, bounded replan | Sonnet |
-| Customer Intake | Extract request fields from messages | Haiku |
-| Triage | Urgency, service type, eligibility hints | Haiku |
-| Recovery | Impact-aware recovery strategies (Workflow B) | Sonnet |
-| Supervisor | Validate plans, tool results, policy fit | Sonnet |
-| Communication | Customer-facing drafts and confirmations | Haiku |
+| Agent | Responsibility | Model | Tools (allowlist) |
+|-------|----------------|-------|-------------------|
+| Planner | Workflow plan, clarification flags | Sonnet | policies, service area, service details |
+| Customer Intake | Extract identity, address, problem, preferences | Haiku | `findCustomer`, `validateServiceArea` |
+| Triage | Service code, urgency, safety flags | Haiku | policies, service details |
+| Supervisor | Validate proposal vs catalogue and constraints | Sonnet | quote, validate booking, slots, technicians |
 
-## Shared deterministic tools (Phase 2 ✅)
+**Not in Phase 3 runtime:** Communication agent, Recovery agent, `createBooking`, `createCustomer`.
 
-Registered in `src/lib/tools/registry.ts`:
+## Orchestration
 
-- Customer: `findCustomer`, `createCustomer`, `validateServiceArea`
-- Policy/pricing: `getBusinessPolicies`, `getServiceDetails`, `calculateServiceQuote`
-- Scheduling: `getAvailableSlots`, `getEligibleTechnicians`, `rankEligibleTechnicians`, `validateBooking`, `createBooking`
-- Recovery: `getAffectedAppointments`, `markTechnicianUnavailable`, `generateRecoveryCandidates`, `validateRecoveryPlan`, `applyRecoveryPlan`
-- Comms/metrics: `createNotification`, `calculateBusinessImpact`
+- Runner: `src/lib/llm/tool-loop.ts` (bounded provider + tool iterations)
+- Orchestrator: `src/lib/workflows/booking-preparation.ts`
+- Proposal assembly uses deterministic registry tools directly (not LLM-invented prices/slots)
 
-## Tool permissions (Phase 2 ✅)
+## Shared deterministic tools (Phase 2)
 
-`ToolPermission` codes + per-agent allowlists (`plannerAllowlist`, `schedulingAllowlist`, `recoveryAllowlist`). Phase 3 orchestrator will enforce before execution.
+Full registry in `src/lib/tools/registry.ts`. Phase 3 booking agents may only invoke their allowlists (`src/lib/agents/allowlists.ts`).
 
-## Orchestration capabilities (target)
+## Replanning
 
-Typed workflow state · structured outputs · conditional routing · cross-agent validation · human approval · execution logs · error handling · session isolation · token/request usage tracking.
+Supervisor `reject` triggers replan up to **2** attempts within the same LLM request budget.
 
-## Phase 1
+## Mock vs live verification
 
-Types in `src/types/` and documentation only.
+- **Mock:** `npm run test` — no LiteLLM spend.
+- **Live:** set `LLM_EXECUTION_MODE=live`, `LLM_LIVE_ENABLED=true`, run controlled smoke (see README).
 
-## Phase 2
+## Phase 4+
 
-Tool registry and deterministic implementations only — **no live LLM agent runtime yet**.
+| Item | Status |
+|------|--------|
+| Transactional `createBooking` RPC | Planned Phase 4 |
+| Transactional `applyRecoveryPlan` RPC | Planned Phase 5 |
+| Recovery / Communication agents | Planned Phase 4–5 |

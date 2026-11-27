@@ -27,6 +27,8 @@ export const getServiceDetailsInputSchema = z.object({
   message: "Provide serviceId or serviceCode",
 });
 
+export const listServiceCatalogInputSchema = z.object({});
+
 export const calculateServiceQuoteInputSchema = z.object({
   serviceId: z.string().uuid(),
   urgency: z.enum(["low", "normal", "high", "emergency"]).default("normal"),

@@ -32,12 +32,28 @@ Pure deterministic logic:
 - `POST /api/demo/session` returns 503 without Supabase; 200 after configuration
 - Dashboard shell navigation
 
-## Phase 3+ targets
+## Phase 3 (implemented)
+
+### Unit tests
+
+- `tests/unit/agents.test.ts` — schemas, allowlists, budget, mock provider, safety scenarios
+- `tests/unit/tool-loop.test.ts` — mock planner tool loop
+
+All agent tests use **mock** LLM execution — no gateway spend.
+
+### Workflow integration
+
+After applying `20251127100003_phase3_workflow_statuses.sql`, manual smoke:
+
+1. `POST /api/demo/session`
+2. `POST /api/workflows/booking/prepare` with AC diagnostic example from Service Desk
+3. `GET /api/workflows/{runId}/timeline` — verify agent_steps + tool_executions
+
+## Phase 4+ targets
 
 | Layer | Approach |
 |-------|----------|
-| Workflows | Integration tests with mocked LLM |
-| API routes | Route handler tests |
+| Booking execution | Integration test with transactional RPC |
 | E2E | Playwright: booking + recovery happy paths |
 
 ## LLM testing

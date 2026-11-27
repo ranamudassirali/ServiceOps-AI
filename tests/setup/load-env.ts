@@ -6,4 +6,8 @@ import { resetSupabaseClientCache } from "@/lib/db/client";
 dotenv.config({ path: path.resolve(process.cwd(), ".env"), quiet: true });
 dotenv.config({ path: path.resolve(process.cwd(), ".env.local"), override: true, quiet: true });
 
+/** Vitest must never consume live LiteLLM credits regardless of local .env.local. */
+process.env.LLM_EXECUTION_MODE = "mock";
+process.env.LLM_LIVE_ENABLED = "false";
+
 resetSupabaseClientCache();

@@ -1,0 +1,378 @@
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import type { ProviderCompletionRequest, ProviderCompletionResult } from "@/lib/llm/types";
+import type { LlmProviderContext } from "@/lib/llm/provider";
+import {
+  detectDemoScenario,
+  type DemoScenarioId,
+} from "@/lib/workflows/demo-scenarios";
+
+function lastUserText(messages: ChatCompletionMessageParam[]): string {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.role === "user" && typeof m.content === "string") {
+      return m.content;
+    }
+  }
+  return "";
+}
+
+function hasPendingToolResults(messages: ChatCompletionMessageParam[]): boolean {
+  return messages.some((m) => m.role === "tool");
+}
+
+function jsonContent(payload: unknown): string {
+  return JSON.stringify(payload);
+}
+
+export function completeWithMockProvider(
+  ctx: LlmProviderContext,
+  request: ProviderCompletionRequest,
+): ProviderCompletionResult {
+  const scenario = (ctx.scenarioHint as DemoScenarioId | undefined) ?? detectDemoScenario(lastUserText(request.messages));
+  const role = ctx.agentRole;
+  const afterTools = hasPendingToolResults(request.messages);
+
+  const usage = {
+    promptTokens: 120,
+    completionTokens: 80,
+    totalTokens: 200,
+    estimated: true as const,
+  };
+
+  if (role === "planner") {
+    return {
+      executionMode: "mock",
+      model: request.model,
+      simulated: true,
+      finishReason: "stop",
+      usage,
+      message: {
+        role: "assistant",
+        content: jsonContent({
+          workflow: "booking_preparation",
+          actionId: scenario === "insufficient_info"
+            ? "clarify_first"
+            : scenario === "safety_hazard"
+              ? "safety_review"
+              : "booking_standard",
+          objective: "Prepare validated booking proposal",
+          nextAgents: ["intake", "triage", "supervisor"],
+        }),
+      },
+    };
+  }
+
+  if (role === "intake") {
+    if (scenario === "insufficient_info" && !afterTools) {
+      return {
+        executionMode: "mock",
+        model: request.model,
+        simulated: true,
+        finishReason: "stop",
+        usage,
+        message: {
+          role: "assistant",
+          content: jsonContent({
+            status: "needs_clarification",
+            missingFields: ["customerEmailOrPhone", "serviceAddress", "postalCode"],
+            clarificationMessage:
+              "Please share your email or phone, service address, and when you would like the visit.",
+            extracted: {
+              problemDescription: lastUserText(request.messages),
+            },
+          }),
+        },
+      };
+    }
+
+    if (!afterTools && request.tools?.some((t) => toolName(t) === "findCustomer")) {
+      const emailMatch = lastUserText(request.messages).match(/customer(\d+)@demo-texascomfort\.example/i);
+      const email = emailMatch ? `customer${emailMatch[1]}@demo-texascomfort.example` : "customer1@demo-texascomfort.example";
+      return {
+        executionMode: "mock",
+        model: request.model,
+        simulated: true,
+        finishReason: "tool_calls",
+        usage,
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "mock_tc_find_customer",
+              type: "function",
+              function: {
+                name: "findCustomer",
+                arguments: JSON.stringify({ email }),
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    if (!afterTools && request.tools?.some((t) => toolName(t) === "validateServiceArea")) {
+      return {
+        executionMode: "mock",
+        model: request.model,
+        simulated: true,
+        finishReason: "tool_calls",
+        usage,
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "mock_tc_validate_area",
+              type: "function",
+              function: {
+                name: "validateServiceArea",
+                arguments: JSON.stringify({
+                  address: {
+                    line1: "101 Main Street",
+                    city: "Dallas",
+                    state: "TX",
+                    postalCode: "75201",
+                  },
+                }),
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    return {
+      executionMode: "mock",
+      model: request.model,
+      simulated: true,
+      finishReason: "stop",
+      usage,
+      message: {
+        role: "assistant",
+        content: jsonContent({
+          status: "complete",
+          customerRef: "customer1@demo-texascomfort.example",
+          problemDescription: extractProblem(lastUserText(request.messages)),
+          preferredWindow: scenario === "no_qualified_tech"
+            ? { dateIso: "2099-12-01", timePreference: "early morning" }
+            : { dateIso: "relative:next_week", timePreference: "morning" },
+          address: {
+            line1: "101 Main Street",
+            city: "Dallas",
+            state: "TX",
+            postalCode: "75201",
+          },
+          missingFields: [],
+        }),
+      },
+    };
+  }
+
+  if (role === "triage") {
+    if (!afterTools && request.tools?.some((t) => toolName(t) === "getServiceDetails")) {
+      return {
+        executionMode: "mock",
+        model: request.model,
+        simulated: true,
+        finishReason: "tool_calls",
+        usage,
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "mock_tc_service_details",
+              type: "function",
+              function: {
+                name: "getServiceDetails",
+                arguments: JSON.stringify({ serviceCode: "AC_DIAG" }),
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    if (!afterTools && request.tools?.some((t) => toolName(t) === "getBusinessPolicies")) {
+      return {
+        executionMode: "mock",
+        model: request.model,
+        simulated: true,
+        finishReason: "tool_calls",
+        usage,
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "mock_tc_policies",
+              type: "function",
+              function: {
+                name: "getBusinessPolicies",
+                arguments: JSON.stringify({}),
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    return {
+      executionMode: "mock",
+      model: request.model,
+      simulated: true,
+      finishReason: "stop",
+      usage,
+      message: {
+        role: "assistant",
+        content: jsonContent({
+          serviceCode: "AC_DIAG",
+          urgency: scenario === "safety_hazard" ? "emergency" : "normal",
+          priorityTier: "standard",
+          requiredSkills: ["ac_diagnostic"],
+          safetyFlags: scenario === "safety_hazard" ? ["potential_hazard_reported"] : [],
+          decisionSummary:
+            scenario === "ac_booking" || scenario === "no_qualified_tech"
+              ? "Standard AC cooling diagnostic visit recommended."
+              : "Classify based on reported symptoms.",
+          policyKeys: ["technician_qualification", "pricing_rules"],
+        }),
+      },
+    };
+  }
+
+  if (role === "supervisor") {
+    const supervisorBody = lastUserText(request.messages);
+  const firstReview =
+    scenario === "supervisor_reject_fixture" &&
+    supervisorBody.includes('"priorRejections":[]') &&
+    !supervisorBody.includes('"decision": "reject"');
+
+  if (firstReview && !afterTools) {
+      return {
+        executionMode: "mock",
+        model: request.model,
+        simulated: true,
+        finishReason: "stop",
+        usage,
+        message: {
+          role: "assistant",
+          content: jsonContent({
+            decision: "reject",
+            summary: "Proposed service does not match the reported issue.",
+            findings: [
+              { code: "SERVICE_MISMATCH", message: "Duct cleaning selected for AC cooling complaint." },
+            ],
+            conflicts: ["serviceCode"],
+            requiredCorrections: ["Use AC diagnostic service for cooling complaints."],
+          }),
+        },
+      };
+    }
+
+    if (
+      !afterTools &&
+      supervisorBody.includes('"proposal"') &&
+      scenario !== "supervisor_reject_fixture" &&
+      scenario !== "no_qualified_tech"
+    ) {
+      return {
+        executionMode: "mock",
+        model: request.model,
+        simulated: true,
+        finishReason: "stop",
+        usage,
+        message: {
+          role: "assistant",
+          content: jsonContent({
+            decision: "accept",
+            summary: "Proposal aligns with customer needs and catalogue pricing.",
+            findings: [],
+            conflicts: [],
+            requiredCorrections: [],
+          }),
+        },
+      };
+    }
+
+    if (!afterTools && request.tools?.some((t) => toolName(t) === "validateBooking")) {
+      return {
+        executionMode: "mock",
+        model: request.model,
+        simulated: true,
+        finishReason: "tool_calls",
+        usage,
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "mock_tc_validate_booking",
+              type: "function",
+              function: {
+                name: "validateBooking",
+                arguments: JSON.stringify({
+                  customerId: "00000000-0000-4000-8000-000000000001",
+                  serviceId: "00000000-0000-4000-8000-000000000002",
+                  technicianId: "00000000-0000-4000-8000-000000000003",
+                  slotStart: new Date().toISOString(),
+                  slotEnd: new Date(Date.now() + 3_600_000).toISOString(),
+                  quotedPriceCents: 8900,
+                  address: {
+                    line1: "101 Main Street",
+                    city: "Dallas",
+                    state: "TX",
+                    postalCode: "75201",
+                  },
+                }),
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    return {
+      executionMode: "mock",
+      model: request.model,
+      simulated: true,
+      finishReason: "stop",
+      usage,
+      message: {
+        role: "assistant",
+        content: jsonContent({
+          decision: scenario === "no_qualified_tech" ? "escalate" : "accept",
+          summary:
+            scenario === "no_qualified_tech"
+              ? "No qualified technician available for requested window."
+              : "Proposal aligns with customer needs and catalogue pricing.",
+          findings: [],
+          conflicts: [],
+          requiredCorrections: [],
+        }),
+      },
+    };
+  }
+
+  return {
+    executionMode: "mock",
+    model: request.model,
+    simulated: true,
+    finishReason: "stop",
+    usage,
+    message: {
+      role: "assistant",
+      content: jsonContent({ summary: "Mock agent completion." }),
+    },
+  };
+}
+
+function toolName(tool: NonNullable<ProviderCompletionRequest["tools"]>[number]): string | undefined {
+  return tool.type === "function" ? tool.function.name : undefined;
+}
+
+function extractProblem(message: string): string {
+  const cleaned = message.replace(/\[TEST:[^\]]+\]/gi, "").trim();
+  return cleaned || "HVAC service requested";
+}

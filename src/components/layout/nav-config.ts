@@ -32,15 +32,13 @@ export const primaryNav: NavItem[] = [
     title: "AI Service Desk",
     href: "/service-desk",
     icon: LifeBuoy,
-    description: "Customer intake and triage (planned)",
-    planned: true,
+    description: "Customer intake and booking preparation workflow",
   },
   {
     title: "Mission Control",
     href: "/mission-control",
     icon: Activity,
-    description: "Live agent runs and tool execution (planned)",
-    planned: true,
+    description: "Agent steps, tool evidence, and supervisor outcomes",
   },
   {
     title: "Dispatch Board",
