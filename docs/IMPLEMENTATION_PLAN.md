@@ -6,7 +6,7 @@
 - [x] Landing page + dashboard shell + nav placeholders
 - [x] Env templates, docs, Cursor rules
 - [x] Lint / typecheck / production build green
-- [ ] GitHub remote & Vercel deploy (await explicit approval)
+- [ ] GitHub remote & Vercel deploy (operator — see `docs/PHASE8_DEPLOYMENT_GUIDE.md`)
 
 ## Phase 2 — Data & tools ✅ (current)
 
@@ -64,6 +64,17 @@
 - [ ] Apply Phase 7 migrations `000009`–`000012`, `000014`–`000016` to remote Supabase (manual); optional test fixtures under `supabase/test-fixtures/`; see `docs/PHASE7_OPERATOR_VERIFICATION.md`
 - [ ] Configure conservative budget + live smoke (explicit approval only)
 - [ ] Final Vercel env configuration and README demo script
+
+## Phase 8 — Deployment preparation (current)
+
+- [x] Deployment readiness review and blocker list (`docs/PHASE8_IMPLEMENTATION_REPORT.md`)
+- [x] Pre-push secret audit (local tooling; enable GitHub scanning after push)
+- [x] Environment inventory and Vercel operator guide (`docs/PHASE8_DEPLOYMENT_GUIDE.md`)
+- [x] README judge-facing refresh (no fabricated metrics; URL placeholder)
+- [x] Verification suite re-run (typecheck, lint, test, build)
+- [ ] Operator: public GitHub push
+- [ ] Operator: Vercel mock production deploy + smoke
+- [ ] Operator: global budget + controlled live LiteLLM (explicit approval)
 
 ## Stop line
 
