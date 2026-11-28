@@ -1,11 +1,13 @@
 import OpenAI from "openai";
 import { createLlmClient } from "@/lib/llm/client";
+import { assertAllowedProviderModel } from "@/lib/llm/model-allowlist";
 import type { ProviderCompletionRequest, ProviderCompletionResult } from "@/lib/llm/types";
 import { ProviderError } from "@/lib/llm/types";
 
 export async function completeWithLiveProvider(
   request: ProviderCompletionRequest,
 ): Promise<ProviderCompletionResult> {
+  assertAllowedProviderModel(request.model);
   let client: OpenAI;
   try {
     client = createLlmClient();

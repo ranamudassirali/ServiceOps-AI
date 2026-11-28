@@ -10,6 +10,13 @@ import {
 } from "@/lib/agents/recovery-schemas";
 import { AgentParseError } from "@/lib/llm/parse-diagnostics";
 import { IMPACT_ANALYSIS_JSON_EXAMPLE } from "@/lib/agents/recovery-compact";
+import type { ToolContext } from "@/lib/tools/context";
+
+const stubToolCtx = {
+  client: { rpc: vi.fn() } as unknown as ToolContext["client"],
+  demoSessionId: "00000000-0000-0000-0000-000000000099",
+  sessionToken: "test-token",
+} satisfies ToolContext;
 
 describe("runRecoveryStructuredAgent", () => {
   beforeEach(() => {
@@ -26,6 +33,7 @@ describe("runRecoveryStructuredAgent", () => {
       role: "impact_analysis",
       outputSchema: impactAnalysisLlmOutputSchema,
       budget: createBudgetState(),
+      toolCtx: stubToolCtx,
       userPrompt: JSON.stringify({ affectedCount: 3, inProgress: 1, valueAtRiskCents: 50000 }),
     });
     expect(result.output.riskSummary.length).toBeGreaterThan(0);
@@ -47,6 +55,7 @@ describe("runRecoveryStructuredAgent", () => {
         role: "impact_analysis",
         outputSchema: impactAnalysisLlmOutputSchema,
         budget: createBudgetState(),
+        toolCtx: stubToolCtx,
         userPrompt: "{}",
       }),
     ).rejects.toBeInstanceOf(AgentParseError);
@@ -69,6 +78,7 @@ describe("runRecoveryStructuredAgent", () => {
       role: "impact_analysis",
       outputSchema: impactAnalysisLlmOutputSchema,
       budget: createBudgetState(),
+      toolCtx: stubToolCtx,
       userPrompt: "{}",
     });
     expect(result.output.prioritizationNotes.length).toBeGreaterThan(0);
@@ -97,6 +107,7 @@ describe("runRecoveryStructuredAgent", () => {
       role: "impact_analysis",
       outputSchema: impactAnalysisLlmOutputSchema,
       budget: createBudgetState(),
+      toolCtx: stubToolCtx,
       userPrompt: JSON.stringify({ affectedCount: 2 }),
     });
     expect(complete).toHaveBeenCalledTimes(2);
@@ -128,6 +139,7 @@ describe("runRecoveryStructuredAgent", () => {
         role: "impact_analysis",
         outputSchema: impactAnalysisLlmOutputSchema,
         budget: createBudgetState(),
+        toolCtx: stubToolCtx,
         userPrompt: "{}",
       });
       throw new Error("expected throw");
@@ -156,6 +168,7 @@ describe("runRecoveryStructuredAgent", () => {
         role: "impact_analysis",
         outputSchema: impactAnalysisLlmOutputSchema,
         budget: createBudgetState(),
+        toolCtx: stubToolCtx,
         userPrompt: "{}",
       }),
     ).rejects.toBeInstanceOf(AgentParseError);
@@ -171,6 +184,7 @@ describe("runRecoveryStructuredAgent", () => {
         role: "impact_analysis",
         outputSchema: impactAnalysisLlmOutputSchema,
         budget,
+        toolCtx: stubToolCtx,
         userPrompt: "{}",
       }),
     ).rejects.toThrow(/budget|request/i);
@@ -199,6 +213,7 @@ describe("runRecoveryStructuredAgent", () => {
       role: "recovery_planner",
       outputSchema: recoveryPlannerLlmOutputSchema,
       budget: createBudgetState(),
+      toolCtx: stubToolCtx,
       userPrompt: JSON.stringify({ strategies: [{ id: "customer_first" }], converged: true }),
     });
     expect(planner.output.recommendedStrategyId).toBe("customer_first");
@@ -222,6 +237,7 @@ describe("runRecoveryStructuredAgent", () => {
       role: "recovery_supervisor",
       outputSchema: recoverySupervisorLlmOutputSchema,
       budget: createBudgetState(),
+      toolCtx: stubToolCtx,
       userPrompt: JSON.stringify({ validationPassed: true, findingCount: 0 }),
     });
     expect(supervisor.output.decision).toBe("accept");

@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireServiceSupabase } from "@/lib/db/client";
-import { resolveDemoSessionFromCookie } from "@/lib/security/demo-session";
+import { mapThrownError, apiError } from "@/lib/http/api-error";
+import { readMutationJsonBody, parseStrictUuidParam } from "@/lib/http/mutation-request";
+import { withMutationRoute, assertApiRateLimit } from "@/lib/http/handle-mutation-route";
+import { API_RATE_LIMITS } from "@/lib/security/api-rate-limit";
 import { continueBookingAfterClarification } from "@/lib/workflows/booking-preparation";
+import { AgentParseError } from "@/lib/llm/parse-diagnostics";
 
 const continueSchema = z.object({
   clarificationResponse: z.string().min(1).max(2000),
@@ -11,40 +14,49 @@ const continueSchema = z.object({
 type Params = { params: Promise<{ runId: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const { runId } = await params;
-  const scope = await resolveDemoSessionFromCookie();
-  if (!scope) {
-    return NextResponse.json({ error: "NO_SESSION" }, { status: 401 });
-  }
+  const { runId: runIdParam } = await params;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
-  }
+  return withMutationRoute(request, async ({ scope, client }) => {
+    let runId: string;
+    try {
+      runId = parseStrictUuidParam(runIdParam, "runId");
+    } catch (err) {
+      return mapThrownError(err);
+    }
 
-  const parsed = continueSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "INVALID_INPUT", message: parsed.error.message }, { status: 400 });
-  }
+    await assertApiRateLimit(client, `workflow_continue:${scope.demoSessionId}`, API_RATE_LIMITS.workflowContinuePerSession10m);
 
-  const client = requireServiceSupabase();
-  try {
-    const result = await continueBookingAfterClarification(
-      client,
-      scope,
-      runId,
-      parsed.data.clarificationResponse,
-    );
-    return NextResponse.json({
-      runId: result.runId,
-      status: result.status,
-      customerFacingResponse: result.state.customerFacingResponse,
-      simulated: result.state.executionMode === "mock",
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Continue failed";
-    return NextResponse.json({ error: "CONTINUE_FAILED", message }, { status: 400 });
-  }
+    let body: unknown;
+    try {
+      body = await readMutationJsonBody(request);
+    } catch (err) {
+      return mapThrownError(err);
+    }
+
+    const parsed = continueSchema.safeParse(body);
+    if (!parsed.success) {
+      return apiError(400, "INVALID_INPUT", parsed.error.message);
+    }
+
+    try {
+      const result = await continueBookingAfterClarification(
+        client,
+        scope,
+        runId,
+        parsed.data.clarificationResponse,
+      );
+      return NextResponse.json({
+        runId: result.runId,
+        status: result.status,
+        customerFacingResponse: result.state.customerFacingResponse,
+        simulated: result.state.executionMode === "mock",
+      });
+    } catch (err) {
+      if (err instanceof AgentParseError) {
+        return apiError(422, "AGENT_PARSE_FAILED", err.userMessage, { category: err.diagnostics.category });
+      }
+      const message = err instanceof Error ? err.message : "Continue failed";
+      return apiError(400, "CONTINUE_FAILED", message);
+    }
+  });
 }

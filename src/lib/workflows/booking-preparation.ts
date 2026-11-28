@@ -16,6 +16,11 @@ import { canReplan, incrementReplan } from "@/lib/llm/budget";
 import { WORKFLOW_LLM_LIMITS } from "@/lib/llm/types";
 import { resolveLlmExecutionMode } from "@/lib/llm/provider";
 import { assertGlobalProviderRateLimit } from "@/lib/llm/rate-limit";
+import {
+  acquireWorkflowExecutionLease,
+  createWorkflowOwnerToken,
+  releaseWorkflowExecutionLease,
+} from "@/lib/workflows/workflow-lease";
 import { detectDemoScenario } from "@/lib/workflows/demo-scenarios";
 import {
   assembleServiceProposal,
@@ -34,6 +39,7 @@ import {
   insertWorkflowRun,
   logAgentStep,
   logToolExecution,
+  stripExecutionLeaseFromBookingState,
   updateWorkflowRun,
 } from "@/lib/workflows/persistence";
 import { reconcileIntakeOutput } from "@/lib/workflows/intake-reconcile";
@@ -84,6 +90,15 @@ export async function runBookingPreparationWorkflow(
 
   const runId = await insertWorkflowRun(client, scope.demoSessionId, state, input.idempotencyKey);
   state.runId = runId;
+  const ownerToken = createWorkflowOwnerToken();
+  const lease = await acquireWorkflowExecutionLease(client, {
+    demoSessionId: scope.demoSessionId,
+    workflowRunId: runId,
+    workflowType: "booking",
+    ownerToken,
+  });
+  state.executionLease = lease;
+  await updateWorkflowRun(client, runId, scope.demoSessionId, state, "running", "leased");
 
   const toolCtx: ToolContext = { client, demoSessionId: scope.demoSessionId, sessionToken: scope.sessionToken };
   let stepOrder = 1;
@@ -102,7 +117,7 @@ export async function runBookingPreparationWorkflow(
         safety,
         executionMode,
       });
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "escalated");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "escalated", "leased");
       return { runId, status: state.status, state };
     }
 
@@ -134,7 +149,7 @@ export async function runBookingPreparationWorkflow(
     stepOrder += 2;
 
     if (state.status === "awaiting_clarification") {
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification", "leased");
       return { runId, status: state.status, state };
     }
 
@@ -150,11 +165,11 @@ export async function runBookingPreparationWorkflow(
     stepOrder += triageRun.correctiveAttempted ? 3 : 2;
 
     if (state.status === "awaiting_clarification") {
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification", "leased");
       return { runId, status: state.status, state };
     }
 
-    return completeBookingFromProposal(
+    return await completeBookingFromProposal(
       client,
       scope,
       toolCtx,
@@ -184,12 +199,43 @@ export async function runBookingPreparationWorkflow(
         at: new Date().toISOString(),
       });
     }
-    await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed");
+    await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed", "leased");
     if (err instanceof AgentParseError) {
       err.diagnostics.workflowRunId = runId;
     }
     throw err;
+  } finally {
+    await releaseWorkflowExecutionLease(client, {
+      demoSessionId: scope.demoSessionId,
+      workflowRunId: runId,
+      ownerToken: lease.ownerToken,
+      fencingGeneration: lease.fencingGeneration,
+    }).catch(() => undefined);
+    await persistWorkflowHandoffWithoutLease(client, runId, scope.demoSessionId, state).catch(() => undefined);
   }
+}
+
+async function persistWorkflowHandoffWithoutLease(
+  client: DatabaseClient,
+  runId: string,
+  demoSessionId: string,
+  state: BookingWorkflowState,
+): Promise<void> {
+  const handoffStatuses = new Set<BookingWorkflowState["status"]>([
+    "awaiting_confirmation",
+    "awaiting_clarification",
+    "escalated",
+    "failed",
+  ]);
+  if (!handoffStatuses.has(state.status)) return;
+  await updateWorkflowRun(
+    client,
+    runId,
+    demoSessionId,
+    stripExecutionLeaseFromBookingState(state),
+    state.status,
+    "unleased",
+  );
 }
 
 export async function continueBookingAfterClarification(
@@ -214,7 +260,15 @@ export async function continueBookingAfterClarification(
     customerFacingResponse: undefined,
   };
 
-  await updateWorkflowRun(client, runId, scope.demoSessionId, state, "running");
+  const leaseToken = state.executionLease?.ownerToken ?? createWorkflowOwnerToken();
+  const lease = await acquireWorkflowExecutionLease(client, {
+    demoSessionId: scope.demoSessionId,
+    workflowRunId: runId,
+    workflowType: "booking",
+    ownerToken: leaseToken,
+  });
+  state.executionLease = lease;
+  await updateWorkflowRun(client, runId, scope.demoSessionId, state, "running", "leased");
 
   const toolCtx: ToolContext = { client, demoSessionId: scope.demoSessionId, sessionToken: scope.sessionToken };
   let stepOrder = await nextAgentStepOrder(client, runId, scope.demoSessionId);
@@ -230,7 +284,7 @@ export async function continueBookingAfterClarification(
     });
 
     if (state.status === "awaiting_clarification") {
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification", "leased");
       return { runId, status: state.status, state };
     }
 
@@ -246,7 +300,7 @@ export async function continueBookingAfterClarification(
     stepOrder += triageRun.correctiveAttempted ? 3 : 2;
 
     if (state.status === "awaiting_clarification") {
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification", "leased");
       return { runId, status: state.status, state };
     }
 
@@ -269,8 +323,16 @@ export async function continueBookingAfterClarification(
         at: new Date().toISOString(),
       });
     }
-    await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed");
+    await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed", "leased");
     throw err;
+  } finally {
+    await releaseWorkflowExecutionLease(client, {
+      demoSessionId: scope.demoSessionId,
+      workflowRunId: runId,
+      ownerToken: lease.ownerToken,
+      fencingGeneration: lease.fencingGeneration,
+    }).catch(() => undefined);
+    await persistWorkflowHandoffWithoutLease(client, runId, scope.demoSessionId, state).catch(() => undefined);
   }
 }
 
@@ -456,7 +518,7 @@ async function completeBookingFromProposal(
       : `Triage output invalid: ${triageCheck.error?.message ?? "unknown"}`;
     state.status = "failed";
     state.errors.push({ code: "AGENT_OUTPUT_MISSING", message, at: new Date().toISOString() });
-    await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed");
+    await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed", "leased");
     throw new Error(message);
   }
 
@@ -479,7 +541,7 @@ async function completeBookingFromProposal(
       state.clarificationQuestion =
         "The selected service code is not in our catalogue for this session. Please confirm which service you need (for example AC_DIAG for AC diagnostic).";
       state.customerFacingResponse = state.clarificationQuestion;
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_clarification", "leased");
       return { runId, status: state.status, state };
     }
     if (
@@ -492,7 +554,7 @@ async function completeBookingFromProposal(
       await logAgentStep(client, scope.demoSessionId, runId, stepOrder++, "orchestrator", "proposal_assembly", proposalResult.message, {
         code: proposalResult.code,
       });
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "escalated");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "escalated", "leased");
       return { runId, status: state.status, state };
     }
     throw new Error(proposalResult.message);
@@ -585,14 +647,14 @@ async function completeBookingFromProposal(
     if (state.supervisor?.decision === "escalate") {
       state.status = "escalated";
       state.customerFacingResponse = state.supervisor.summary;
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "escalated");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "escalated", "leased");
       return { runId, status: state.status, state };
     }
 
     if (!canReplan(state.budget)) {
       state.status = "failed";
       state.customerFacingResponse = "Unable to produce an acceptable proposal after review.";
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed", "leased");
       return { runId, status: state.status, state };
     }
 
@@ -619,7 +681,7 @@ async function completeBookingFromProposal(
         message: reproposal.result.message,
         at: new Date().toISOString(),
       });
-      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed");
+      await updateWorkflowRun(client, runId, scope.demoSessionId, state, "failed", "leased");
       return { runId, status: state.status, state };
     }
     state.proposal = reproposal.result.proposal;
@@ -629,7 +691,7 @@ async function completeBookingFromProposal(
   }
 
   state.status = "awaiting_confirmation";
-  await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_confirmation");
+  await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_confirmation", "leased");
   return { runId, status: state.status, state };
 }
 
@@ -653,6 +715,7 @@ async function executeAgentPhase<T>(params: {
     userPrompt: params.userPrompt,
     outputSchema: params.schema,
     toolCtx: params.toolCtx,
+    workflowRunId: params.state.runId,
     budget: params.state.budget,
     scenarioHint: params.state.scenarioId,
     maxOutputTokens: def.maxOutputTokens,

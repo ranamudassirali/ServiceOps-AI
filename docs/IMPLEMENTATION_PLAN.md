@@ -49,12 +49,21 @@
 - [x] Mission Control timeline + Business Impact metrics API
 - [ ] Apply `20251128100006_phase5_transactional_recovery.sql` to remote Supabase (manual)
 
-## Phase 6 — Polish & submission
+## Phase 6 — Polish & submission ✅
 
 - Business Impact metrics, How It Works for judges
-- Rate limiting / LLM budget guards
 - Demo session entry without signup
-- Final Vercel env configuration and README demo script
+
+## Phase 7 — Production security & reliability (current)
+
+- [x] Security audit doc (`docs/PHASE7_SECURITY_AUDIT.md`)
+- [x] Global LLM budget ledger + atomic authorize/settle RPCs (`20251128100009`)
+- [x] Recovery production hardening + remove integration failure injection (`20251128100010`)
+- [x] API abuse limits, CSRF/origin checks, security headers
+- [x] Phase 7.1 fail-closed controls, mutation guards, workflow leases (code)
+- [ ] Apply Phase 7 migrations `000009`–`000012`, `000014`–`000016` to remote Supabase (manual); optional test fixtures under `supabase/test-fixtures/`; see `docs/PHASE7_OPERATOR_VERIFICATION.md`
+- [ ] Configure conservative budget + live smoke (explicit approval only)
+- [ ] Final Vercel env configuration and README demo script
 
 ## Stop line
 

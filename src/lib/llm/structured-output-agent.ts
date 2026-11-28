@@ -35,6 +35,11 @@ export async function runStructuredJsonAgent<T>(params: {
   maxOutputTokens: number;
   scenarioHint?: string;
   compactStructuredRetryPrompt?: string;
+  runtime?: {
+    client: import("@/lib/db/client").DatabaseClient;
+    demoSessionId: string;
+    workflowRunId?: string;
+  };
 }): Promise<StructuredJsonAgentResult<T>> {
   const messages: ChatCompletionMessageParam[] = [
     { role: "system", content: params.systemPrompt },
@@ -49,7 +54,21 @@ export async function runStructuredJsonAgent<T>(params: {
   for (let attempt = 0; attempt < 1 + WORKFLOW_LLM_LIMITS.maxStructuredOutputCorrectiveRetries; attempt += 1) {
     assertRequestBudget(budget);
     const completion = await completeLlm(
-      { agentRole: params.agentRole, scenarioHint: params.scenarioHint } satisfies LlmProviderContext,
+      {
+        agentRole: params.agentRole,
+        scenarioHint: params.scenarioHint,
+        runtime: params.runtime
+          ? {
+              client: params.runtime.client,
+              demoSessionId: params.runtime.demoSessionId,
+              workflowRunId: params.runtime.workflowRunId,
+              idempotencyScope:
+                params.runtime.workflowRunId != null
+                  ? `${params.runtime.workflowRunId}:${params.agentRole}:${attempt}`
+                  : undefined,
+            }
+          : undefined,
+      } satisfies LlmProviderContext,
       {
         model: params.model,
         messages,

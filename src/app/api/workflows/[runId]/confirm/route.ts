@@ -1,47 +1,51 @@
 import { NextResponse } from "next/server";
-import { requireServiceSupabase } from "@/lib/db/client";
-import { resolveDemoSessionFromCookie } from "@/lib/security/demo-session";
+import { mapThrownError, apiError } from "@/lib/http/api-error";
+import { readMutationJsonBody, parseStrictUuidParam } from "@/lib/http/mutation-request";
+import { withMutationRoute, assertApiRateLimit } from "@/lib/http/handle-mutation-route";
 import { confirmBookingBodySchema } from "@/lib/validation/booking-confirm";
 import { runBookingConfirmation } from "@/lib/workflows/booking-confirmation";
 
 type Params = { params: Promise<{ runId: string }> };
 
 export async function POST(request: Request, { params }: Params) {
-  const { runId } = await params;
-  const scope = await resolveDemoSessionFromCookie();
-  if (!scope) {
-    return NextResponse.json({ error: "NO_SESSION", message: "Demo session required" }, { status: 401 });
-  }
+  const { runId: runIdParam } = await params;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
-  }
+  return withMutationRoute(request, async ({ scope, client }) => {
+    let runId: string;
+    try {
+      runId = parseStrictUuidParam(runIdParam, "runId");
+    } catch (err) {
+      return mapThrownError(err);
+    }
 
-  const parsed = confirmBookingBodySchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_INPUT", message: parsed.error.message },
-      { status: 400 },
-    );
-  }
+    await assertApiRateLimit(client, `booking_confirm:${scope.demoSessionId}`, 10);
 
-  const client = requireServiceSupabase();
-  const result = await runBookingConfirmation(client, scope, runId, parsed.data);
+    let body: unknown;
+    try {
+      body = await readMutationJsonBody(request);
+    } catch (err) {
+      return mapThrownError(err);
+    }
 
-  if (!result.ok) {
-    const status =
-      result.code === "NOT_FOUND"
-        ? 404
-        : result.code === "CONFIRMATION_REQUIRED" || result.code === "INVALID_STATE"
-          ? 400
-          : result.code === "SCHEDULE_CONFLICT" || result.code === "PRICE_MISMATCH" || result.code === "STALE_PROPOSAL"
-            ? 409
-            : 422;
-    return NextResponse.json(result, { status });
-  }
+    const parsed = confirmBookingBodySchema.safeParse(body);
+    if (!parsed.success) {
+      return apiError(400, "INVALID_INPUT", parsed.error.message);
+    }
 
-  return NextResponse.json(result);
+    const result = await runBookingConfirmation(client, scope, runId, parsed.data);
+
+    if (!result.ok) {
+      const status =
+        result.code === "NOT_FOUND"
+          ? 404
+          : result.code === "CONFIRMATION_REQUIRED" || result.code === "INVALID_STATE"
+            ? 400
+            : result.code === "SCHEDULE_CONFLICT" || result.code === "PRICE_MISMATCH" || result.code === "STALE_PROPOSAL"
+              ? 409
+              : 422;
+      return NextResponse.json(result, { status });
+    }
+
+    return NextResponse.json(result);
+  });
 }

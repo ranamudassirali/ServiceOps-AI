@@ -15,7 +15,6 @@ import {
 } from "@/lib/workflows/recovery-session-context";
 import { pickActiveDisruptionId } from "@/features/recovery/recovery-center-storage";
 import { runRecoveryAnalysisWorkflow } from "@/lib/workflows/recovery-orchestration";
-import { supersedeStaleRecoveryWorkflows } from "@/lib/workflows/recovery-persistence";
 
 const configured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 const mockLlm =
@@ -154,9 +153,6 @@ describe.skipIf(!configured || !mockLlm)("Recovery Center session rehydration (i
       })
       .select("id")
       .single();
-
-    const superseded = await supersedeStaleRecoveryWorkflows(client, scope.demoSessionId, disruption.id);
-    expect(superseded).toBe(1);
 
     const analysis = await runRecoveryAnalysisWorkflow(client, scope, {
       disruptionId: disruption.id,

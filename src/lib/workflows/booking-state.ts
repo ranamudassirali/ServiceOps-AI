@@ -85,6 +85,10 @@ export type BookingWorkflowState = {
     parseDiagnostics?: import("@/lib/llm/parse-diagnostics").LlmParseDiagnostics;
   }>;
   referenceDateIso: string;
+  executionLease?: {
+    ownerToken: string;
+    fencingGeneration: number;
+  };
 };
 
 export function createInitialBookingState(params: {

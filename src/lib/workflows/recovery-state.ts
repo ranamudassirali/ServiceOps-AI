@@ -34,6 +34,10 @@ export type RecoveryWorkflowState = {
   approvedPlanVersion?: number;
   approvalId?: string;
   replanAttempts: number;
+  executionLease?: {
+    ownerToken: string;
+    fencingGeneration: number;
+  };
   execution?: {
     applied?: boolean;
     appliedCount?: number;

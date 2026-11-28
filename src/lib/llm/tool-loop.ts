@@ -37,6 +37,7 @@ export async function runAgentToolLoop<T>(params: {
   userPrompt: string;
   outputSchema: z.ZodType<T>;
   toolCtx: ToolContext;
+  workflowRunId?: string;
   budget: WorkflowBudgetState;
   scenarioHint?: string;
   maxOutputTokens: number;
@@ -64,7 +65,19 @@ export async function runAgentToolLoop<T>(params: {
     while (true) {
       try {
         completion = await completeLlm(
-          { agentRole: params.role, scenarioHint: params.scenarioHint } satisfies LlmProviderContext,
+          {
+            agentRole: params.role,
+            scenarioHint: params.scenarioHint,
+            runtime: {
+              client: params.toolCtx.client,
+              demoSessionId: params.toolCtx.demoSessionId,
+              workflowRunId: params.workflowRunId,
+              idempotencyScope:
+                params.workflowRunId != null
+                  ? `${params.workflowRunId}:${params.role}:${iterations}:${retries}`
+                  : undefined,
+            },
+          } satisfies LlmProviderContext,
           {
             model: params.model,
             messages,

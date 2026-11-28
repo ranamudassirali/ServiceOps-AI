@@ -27,29 +27,87 @@ export async function insertWorkflowRun(
   return data.id;
 }
 
+export type WorkflowRunPersistenceMode = "leased" | "unleased";
+
+/** Remove durable lease credentials from persisted workflow JSON (server keeps lease in memory during orchestration). */
+export function stripExecutionLeaseFromBookingState(state: BookingWorkflowState): BookingWorkflowState {
+  const { executionLease: _executionLeaseOmitted, ...rest } = state;
+  return rest as BookingWorkflowState;
+}
+
 export async function updateWorkflowRun(
   client: DatabaseClient,
   runId: string,
   demoSessionId: string,
   state: BookingWorkflowState,
   status?: BookingWorkflowStatus,
+  persistenceMode?: WorkflowRunPersistenceMode,
 ): Promise<void> {
-  const { error } = await client
-    .from("workflow_runs")
-    .update({
-      status: status ?? state.status,
-      state_json: state,
-      completed_at:
-        status && !["running", "awaiting_clarification"].includes(status)
-          ? new Date().toISOString()
-          : undefined,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", runId)
-    .eq("demo_session_id", demoSessionId);
+  const mode: WorkflowRunPersistenceMode = persistenceMode ?? "unleased";
+  const resolvedStatus = status ?? state.status;
 
+  const rpcMissing = (message: string | undefined) =>
+    Boolean(message?.includes("Could not find the function"));
+
+  if (mode === "leased") {
+    const lease = state.executionLease;
+    if (!lease?.ownerToken || lease.fencingGeneration == null || lease.fencingGeneration < 1) {
+      throw new Error("LEASE_REQUIRED: leased orchestration persistence requires executionLease identity");
+    }
+    const { data, error } = await client.rpc("persist_workflow_run_state", {
+      p_demo_session_id: demoSessionId,
+      p_workflow_run_id: runId,
+      p_state_json: state,
+      p_status: resolvedStatus,
+      p_persistence_mode: "leased",
+      p_owner_token: lease.ownerToken,
+      p_fencing_generation: lease.fencingGeneration,
+    });
+    if (error) {
+      if (rpcMissing(error.message)) {
+        throw new Error("MIGRATION_000015_REQUIRED: atomic leased persistence unavailable");
+      }
+      throw new Error(`Failed to persist workflow run: ${error.message}`);
+    }
+    const payload = (typeof data === "string" ? JSON.parse(data) : data) as { ok?: boolean; code?: string };
+    if (!payload?.ok) {
+      throw new Error(`Workflow persistence rejected: ${payload.code ?? "PERSIST_REJECTED"}`);
+    }
+    return;
+  }
+
+  const { data, error } = await client.rpc("persist_workflow_run_state", {
+    p_demo_session_id: demoSessionId,
+    p_workflow_run_id: runId,
+    p_state_json: state,
+    p_status: resolvedStatus,
+    p_persistence_mode: "unleased",
+    p_owner_token: null,
+    p_fencing_generation: null,
+  });
+  if (error && rpcMissing(error.message)) {
+    const { error: updErr } = await client
+      .from("workflow_runs")
+      .update({
+        status: resolvedStatus,
+        state_json: state,
+        completed_at:
+          resolvedStatus && !["running", "awaiting_clarification"].includes(resolvedStatus)
+            ? new Date().toISOString()
+            : undefined,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", runId)
+      .eq("demo_session_id", demoSessionId);
+    if (updErr) throw new Error(`Failed to update workflow run: ${updErr.message}`);
+    return;
+  }
   if (error) {
-    throw new Error(`Failed to update workflow run: ${error.message}`);
+    throw new Error(`Failed to persist workflow run (unleased): ${error.message}`);
+  }
+  const payload = (typeof data === "string" ? JSON.parse(data) : data) as { ok?: boolean; code?: string };
+  if (!payload?.ok) {
+    throw new Error(`Unleased workflow persistence rejected: ${payload.code ?? "PERSIST_REJECTED"}`);
   }
 }
 

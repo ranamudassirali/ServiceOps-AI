@@ -72,4 +72,14 @@ RLS is enabled on all application tables. API access uses the **service role** f
 - `provider_rate_events` for global LiteLLM rate limiting
 - Migration: `supabase/migrations/20251127100003_phase3_workflow_statuses.sql`
 
+## Phase 7 (implemented — apply migrations 000009–000012, 000014–000016)
+
+Test-only SQL: `supabase/test-fixtures/` (not in production order).
+
+- `llm_global_budget`, `llm_budget_reservations`, `provider_concurrency_leases` — micro-USD budget ledger
+- `api_rate_buckets` — durable HTTP abuse limits
+- `workflow_execution_leases` — per-session / per-disruption workflow concurrency
+- Privileged RPCs: `authorize_llm_provider_request`, `settle_llm_provider_request`, `acquire_workflow_execution_lease`, `check_api_rate_limit`, `configure_llm_global_budget`
+- Cross-session triggers on appointments, service_requests, disruptions, recovery_plans, notifications
+
 Workflow runs populate `workflow_runs`, `agent_steps`, and `tool_executions` during booking preparation.

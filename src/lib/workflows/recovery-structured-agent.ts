@@ -4,6 +4,7 @@ import {
   getRecoveryAgentDefinition,
 } from "@/lib/agents/recovery-definitions";
 import { runStructuredJsonAgent } from "@/lib/llm/structured-output-agent";
+import type { ToolContext } from "@/lib/tools/context";
 import type { WorkflowBudgetState } from "@/lib/llm/budget";
 import type { RecoveryAgentRole } from "@/lib/agents/recovery-schemas";
 
@@ -13,6 +14,8 @@ export async function runRecoveryStructuredAgent<T>(params: {
   outputSchema: z.ZodType<T>;
   budget: WorkflowBudgetState;
   scenarioHint?: string;
+  toolCtx: ToolContext;
+  workflowRunId?: string;
 }): Promise<{
   output: T;
   budget: WorkflowBudgetState;
@@ -31,6 +34,11 @@ export async function runRecoveryStructuredAgent<T>(params: {
     maxOutputTokens: def.maxOutputTokens,
     scenarioHint: params.scenarioHint ?? "recovery_demo",
     compactStructuredRetryPrompt: compactStructuredRetryPromptForRecovery(params.role),
+    runtime: {
+      client: params.toolCtx.client,
+      demoSessionId: params.toolCtx.demoSessionId,
+      workflowRunId: params.workflowRunId,
+    },
   });
 
   return {

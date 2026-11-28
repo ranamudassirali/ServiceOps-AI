@@ -75,6 +75,14 @@ LLM_LIVE_ENABLED=true
 3. Confirm Mission Control shows `executionMode: live` and token usage when returned.
 4. Revert to `LLM_EXECUTION_MODE=mock` after smoke.
 
+## Phase 7 security (before public judging)
+
+1. Apply Supabase migrations in order: `20251128100009` → `20251128100013` (see [docs/PHASE7_SECURITY_REPORT.md](docs/PHASE7_SECURITY_REPORT.md)).
+2. Set `SECURITY_STRICT=true` and `ALLOW_LOCAL_SECURITY_BYPASS=false` on Vercel production.
+3. Configure verified `LLM_PRICE_*_MICRO_USD_PER_M` and `configure_llm_global_budget` before any live LiteLLM smoke.
+
+Default local dev keeps `LLM_EXECUTION_MODE=mock` — no gateway spend.
+
 ## Security
 
 - Never commit `.env`, API keys, or Supabase service role keys.

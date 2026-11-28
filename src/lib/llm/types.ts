@@ -63,6 +63,8 @@ export const WORKFLOW_LLM_LIMITS = {
   maxProviderRetries: 1,
   maxStructuredOutputCorrectiveRetries: 1,
   globalRequestsPerMinute: 50,
+  maxConcurrentProviderRequests: 3,
+  providerLeaseSeconds: 120,
   plannerMaxOutputTokens: 512,
   intakeMaxOutputTokens: 640,
   triageMaxOutputTokens: 640,

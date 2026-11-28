@@ -1,51 +1,54 @@
 import { NextResponse } from "next/server";
-import { requireServiceSupabase } from "@/lib/db/client";
-import { resolveDemoSessionFromCookie } from "@/lib/security/demo-session";
+import { apiError, mapThrownError } from "@/lib/http/api-error";
+import { readMutationJsonBody } from "@/lib/http/mutation-request";
+import { withMutationRoute, assertApiRateLimit } from "@/lib/http/handle-mutation-route";
 import { reportDisruptionInputSchema, reportTechnicianDisruption } from "@/lib/workflows/disruptions";
 import { listActiveDisruptionsForSession } from "@/lib/workflows/recovery-session-context";
+import { resolveDemoSessionFromCookie } from "@/lib/security/demo-session";
+import { requireServiceSupabase } from "@/lib/db/client";
 
 export async function GET() {
   const scope = await resolveDemoSessionFromCookie();
   if (!scope) {
-    return NextResponse.json({ error: "NO_SESSION", message: "Initialize a demo session first." }, { status: 401 });
+    return apiError(401, "NO_SESSION", "Initialize a demo session first.");
   }
   const client = requireServiceSupabase();
   try {
     const disruptions = await listActiveDisruptionsForSession(client, scope.demoSessionId);
     return NextResponse.json({ disruptions });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to load disruptions";
-    return NextResponse.json({ error: "LOAD_FAILED", message }, { status: 500 });
+  } catch {
+    return apiError(500, "LOAD_FAILED", "Failed to load disruptions.");
   }
 }
 
 export async function POST(request: Request) {
-  const scope = await resolveDemoSessionFromCookie();
-  if (!scope) {
-    return NextResponse.json({ error: "NO_SESSION", message: "Initialize a demo session first." }, { status: 401 });
-  }
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
-  }
-  const parsed = reportDisruptionInputSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "INVALID_INPUT", message: parsed.error.message }, { status: 400 });
-  }
-  const client = requireServiceSupabase();
-  try {
-    const disruption = await reportTechnicianDisruption(
-      { client, demoSessionId: scope.demoSessionId, sessionToken: scope.sessionToken },
-      parsed.data,
-    );
-    return NextResponse.json({ disruptionId: disruption.id, disruption });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed";
-    if (message === "ACTIVE_DISRUPTION_EXISTS") {
-      return NextResponse.json({ error: "ACTIVE_DISRUPTION_EXISTS", message }, { status: 409 });
+  return withMutationRoute(request, async ({ scope, client }) => {
+    await assertApiRateLimit(client, `disruption_create:${scope.demoSessionId}`, 5);
+
+    let body: unknown;
+    try {
+      body = await readMutationJsonBody(request);
+    } catch (err) {
+      return mapThrownError(err);
     }
-    return NextResponse.json({ error: "DISRUPTION_FAILED", message }, { status: 500 });
-  }
+
+    const parsed = reportDisruptionInputSchema.safeParse(body);
+    if (!parsed.success) {
+      return apiError(400, "INVALID_INPUT", parsed.error.message);
+    }
+
+    try {
+      const disruption = await reportTechnicianDisruption(
+        { client, demoSessionId: scope.demoSessionId, sessionToken: scope.sessionToken },
+        parsed.data,
+      );
+      return NextResponse.json({ disruptionId: disruption.id, disruption });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed";
+      if (message === "ACTIVE_DISRUPTION_EXISTS") {
+        return apiError(409, "ACTIVE_DISRUPTION_EXISTS", message);
+      }
+      return apiError(500, "DISRUPTION_FAILED", "Disruption creation failed.");
+    }
+  });
 }

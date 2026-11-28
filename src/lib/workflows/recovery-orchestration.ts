@@ -4,6 +4,11 @@ import type { ToolContext } from "@/lib/tools/context";
 import { createBudgetState } from "@/lib/llm/budget";
 import { resolveLlmExecutionMode } from "@/lib/llm/provider";
 import { assertGlobalProviderRateLimit } from "@/lib/llm/rate-limit";
+import {
+  acquireWorkflowExecutionLease,
+  createWorkflowOwnerToken,
+  releaseWorkflowExecutionLease,
+} from "@/lib/workflows/workflow-lease";
 import { loadSchedulingSnapshot } from "@/lib/tools/scheduling-snapshot";
 import {
   buildRecoveryStrategyPlans,
@@ -31,6 +36,7 @@ import {
   logAgentStep,
   logToolExecution,
   supersedeStaleRecoveryWorkflows,
+  stripExecutionLeaseFromRecoveryState,
   updateRecoveryWorkflowRun,
 } from "@/lib/workflows/recovery-persistence";
 import { insertRecoveryPlanRow, readPlanVersion } from "@/lib/workflows/recovery-plan-insert";
@@ -73,9 +79,7 @@ export async function runRecoveryAnalysisWorkflow(
     .single();
   if (disErr || !disruption) throw new Error("DISRUPTION_NOT_FOUND");
 
-  await supersedeStaleRecoveryWorkflows(client, scope.demoSessionId, input.disruptionId);
-
-  const state = createInitialRecoveryState({
+  let state = createInitialRecoveryState({
     runId: "pending",
     demoSessionId: scope.demoSessionId,
     disruptionId: input.disruptionId,
@@ -84,6 +88,23 @@ export async function runRecoveryAnalysisWorkflow(
 
   const runId = await insertRecoveryWorkflowRun(client, scope.demoSessionId, state, input.idempotencyKey);
   state.runId = runId;
+  const ownerToken = createWorkflowOwnerToken();
+  const lease = await acquireWorkflowExecutionLease(client, {
+    demoSessionId: scope.demoSessionId,
+    workflowRunId: runId,
+    workflowType: "recovery",
+    disruptionId: input.disruptionId,
+    ownerToken,
+  });
+  state.executionLease = lease;
+  await supersedeStaleRecoveryWorkflows(
+    client,
+    scope.demoSessionId,
+    input.disruptionId,
+    runId,
+    ownerToken,
+  );
+  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "running", "leased");
   let stepOrder = 1;
 
   try {
@@ -113,6 +134,8 @@ export async function runRecoveryAnalysisWorkflow(
     role: "impact_analysis",
     outputSchema: impactAnalysisLlmOutputSchema,
     budget,
+    toolCtx,
+    workflowRunId: state.runId,
     userPrompt: JSON.stringify({
       affectedCount: summary.affectedCount,
       inProgress: summary.inProgressCount,
@@ -228,6 +251,8 @@ export async function runRecoveryAnalysisWorkflow(
     role: "recovery_planner",
     outputSchema: recoveryPlannerLlmOutputSchema,
     budget,
+    toolCtx,
+    workflowRunId: state.runId,
     userPrompt: JSON.stringify({ strategies: compactStrategies, converged }),
   });
   budget = planner.budget;
@@ -263,6 +288,8 @@ export async function runRecoveryAnalysisWorkflow(
     role: "recovery_supervisor",
     outputSchema: recoverySupervisorLlmOutputSchema,
     budget,
+    toolCtx,
+    workflowRunId: state.runId,
     userPrompt: JSON.stringify({
       validationPassed: supervisor.decision === "accept",
       findingCount: supervisor.findings.length,
@@ -298,7 +325,7 @@ export async function runRecoveryAnalysisWorkflow(
   if (supervisor.decision !== "accept") {
     state.status = "failed";
     state.stage = "supervisor_rejected";
-    await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "failed");
+    await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "failed", "leased");
     return { runId, status: state.status, state };
   }
 
@@ -318,7 +345,7 @@ export async function runRecoveryAnalysisWorkflow(
   state.status = "awaiting_approval";
   state.stage = "awaiting_approval";
 
-  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_approval");
+  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_approval", "leased");
 
   return { runId, status: state.status, state };
   } catch (err) {
@@ -357,8 +384,26 @@ export async function runRecoveryAnalysisWorkflow(
         message: err instanceof Error ? err.message : "Recovery analysis failed",
       };
     }
-    await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, failedState, "failed");
+    state = failedState;
+    await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "failed", "leased");
     throw err;
+  } finally {
+    await releaseWorkflowExecutionLease(client, {
+      demoSessionId: scope.demoSessionId,
+      workflowRunId: runId,
+      ownerToken: lease.ownerToken,
+      fencingGeneration: lease.fencingGeneration,
+    }).catch(() => undefined);
+  if (state.status === "awaiting_approval" || state.status === "failed") {
+    await updateRecoveryWorkflowRun(
+      client,
+      runId,
+      scope.demoSessionId,
+      stripExecutionLeaseFromRecoveryState(state),
+      state.status,
+      "unleased",
+    ).catch(() => undefined);
+  }
   }
 }
 
@@ -467,7 +512,7 @@ export async function approveRecoveryPlan(
   const planVersion = await readPlanVersion(client, planId);
   state.approvedPlanVersion = planVersion;
   state.selectedPlanId = planId;
-  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_approval");
+  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_approval", "unleased");
 
   const { invokeApplyRecoveryPlanTransactional } = await import("@/lib/db/recovery-rpc");
   const rpc = await invokeApplyRecoveryPlanTransactional(client, {
@@ -491,7 +536,7 @@ export async function approveRecoveryPlan(
     approvedPlanVersion: planVersion,
   };
   state.status = "completed";
-  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "completed");
+  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "completed", "unleased");
 
   return { ok: true, applied: rpc.applied, unresolved: rpc.unresolved };
 }
@@ -528,5 +573,5 @@ export async function rejectRecoveryPlan(
   }
 
   const state = { ...run.state_json, status: "cancelled" as const, stage: "rejected" };
-  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "cancelled");
+  await updateRecoveryWorkflowRun(client, runId, scope.demoSessionId, state, "cancelled", "unleased");
 }

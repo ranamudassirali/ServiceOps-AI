@@ -62,7 +62,7 @@ export async function runBookingConfirmation(
       return { ok: false, runId, status: row.status, code: rpc.code, message: rpc.message };
     }
     const next: BookingWorkflowState = { ...state, status: "cancelled", stage: "finalizing" };
-    await updateWorkflowRun(client, runId, scope.demoSessionId, next, "cancelled");
+    await updateWorkflowRun(client, runId, scope.demoSessionId, next, "cancelled", "unleased");
     await logAgentStep(client, scope.demoSessionId, runId, 900, "customer", "confirmation", "Customer declined proposal.", {
       decline: true,
     });
@@ -245,7 +245,7 @@ export async function runBookingConfirmation(
     }
   }
 
-  await updateWorkflowRun(client, runId, scope.demoSessionId, nextState, "completed");
+  await updateWorkflowRun(client, runId, scope.demoSessionId, nextState, "completed", "unleased");
 
   await logAgentStep(client, scope.demoSessionId, runId, 902, "orchestrator", "booking_confirmation", "Transactional booking committed; notification queued (simulated).", {
     appointmentId: rpc.appointmentId,

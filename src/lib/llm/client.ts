@@ -18,6 +18,8 @@ export function createLlmClient() {
   return new OpenAI({
     apiKey: env.LITELLM_API_KEY,
     baseURL: env.LITELLM_BASE_URL,
+    maxRetries: 0,
+    timeout: 120_000,
   });
 }
 

@@ -1,9 +1,19 @@
 import { NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/db/client";
 import { getServerEnv } from "@/lib/env";
+import { mapThrownError } from "@/lib/http/api-error";
+import { assertApiRateLimit } from "@/lib/security/api-rate-limit";
 import { getOrCreateDemoSession } from "@/lib/security/demo-session";
+import { assertTrustedMutationOrigin } from "@/lib/security/mutation-origin";
+import { trustedRequestSourceKey } from "@/lib/security/request-source";
 
 export async function POST(request: Request) {
+  try {
+    assertTrustedMutationOrigin(request);
+  } catch (err) {
+    return mapThrownError(err);
+  }
+
   const env = getServerEnv();
   if (env.DEMO_INIT_API_KEY) {
     const provided = request.headers.get("x-demo-init-key");
@@ -23,6 +33,16 @@ export async function POST(request: Request) {
       },
       { status: 503 },
     );
+  }
+
+  const client = getServiceSupabase();
+  if (client) {
+    try {
+      const sourceKey = trustedRequestSourceKey(request);
+      await assertApiRateLimit(client, `demo_init:${sourceKey}`, 5);
+    } catch (err) {
+      return mapThrownError(err);
+    }
   }
 
   try {
