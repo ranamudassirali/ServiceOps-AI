@@ -9,8 +9,8 @@ Agentic AI operations command center for US field service businesses (initial fo
 | Area | Phase 1 (this repo state) | Later phases |
 |------|---------------------------|--------------|
 | Next.js app shell & landing | **Implemented** | — |
-| Multi-agent workflows | **Phase 3** (booking preparation) | Phase 4 confirm & book |
-| Supabase persistence | **Phase 2** (migrations + tools) | Apply Phase 3 + **Phase 4** migration |
+| Multi-agent workflows | **Phase 3–5** (booking + recovery) | Phase 6 polish |
+| Supabase persistence | **Phase 2–5** (migrations + tools) | Apply **Phase 4 + 5** RPC migrations |
 | LiteLLM live calls | Mock default | Live via env + smoke test |
 
 ## Local development
@@ -44,6 +44,14 @@ Open [http://localhost:3000](http://localhost:3000) for the product landing page
 - [docs/HACKATHON_RULES.md](docs/HACKATHON_RULES.md) — compliance constraints
 - [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) — phased delivery
 - [docs/TESTING.md](docs/TESTING.md) — test strategy
+
+## Phase 5 recovery verification (mock)
+
+1. Apply `supabase/migrations/20251128100006_phase5_transactional_recovery.sql` (required for transactional apply).
+2. **Recovery Center** → **One-click: Marcus Rivera** → **Start recovery analysis** → **Approve & apply**.
+3. **Dispatch Board** / **Mission Control** / **Business Impact** with workflow run id.
+
+See [docs/PHASE5_IMPLEMENTATION_REPORT.md](docs/PHASE5_IMPLEMENTATION_REPORT.md).
 
 ## Phase 3 verification (mock)
 

@@ -150,9 +150,14 @@ export type RecoveryPlanRow = {
   id: string;
   demo_session_id: string;
   disruption_id: string;
+  workflow_run_id?: string | null;
+  strategy_id?: string | null;
+  plan_version?: number;
   status: "proposed" | "approved" | "rejected" | "applied" | "partial";
   plan_json: Record<string, unknown>;
   impact_json: Record<string, unknown>;
+  validation_json?: Record<string, unknown>;
+  supervisor_json?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 };
@@ -168,6 +173,7 @@ export type NotificationRow = {
   status: string;
   related_entity_type: string | null;
   related_entity_id: string | null;
+  metadata_json?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 };

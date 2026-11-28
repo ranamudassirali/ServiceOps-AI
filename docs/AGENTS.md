@@ -43,5 +43,7 @@ Supervisor `reject` triggers replan up to **2** attempts within the same LLM req
 |------|--------|
 | Transactional `confirm_workflow_booking` RPC | **Phase 4 implemented** (apply migration) |
 | Legacy TS `createBooking` (non-atomic) | Superseded by RPC for customer confirm |
-| Transactional `applyRecoveryPlan` RPC | Planned Phase 5 |
-| Recovery / Communication agents | Planned Phase 4–5 |
+| Transactional `apply_recovery_plan_transactional` RPC | **Phase 5 implemented** (apply migration) |
+| Legacy TS `applyRecoveryPlan` | RPC-first with non-atomic fallback |
+| Recovery agents (impact / planner / supervisor) | **Phase 5 implemented** (mock default) |
+| Communication agent | Planned Phase 6 |

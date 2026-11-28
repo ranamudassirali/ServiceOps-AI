@@ -30,6 +30,17 @@ export async function markTechnicianUnavailable(
     return { ok: false, errors: [{ code: "INVALID_INPUT", message: parsed.error.message }] };
   }
 
+  const { data: existing } = await ctx.client
+    .from("disruptions")
+    .select("id")
+    .eq("demo_session_id", ctx.demoSessionId)
+    .eq("technician_id", parsed.data.technicianId)
+    .eq("status", "active")
+    .maybeSingle();
+  if (existing) {
+    return { ok: false, errors: [{ code: "ACTIVE_DISRUPTION_EXISTS", message: "Technician already has an active disruption." }] };
+  }
+
   const { data: disruption, error: disErr } = await ctx.client
     .from("disruptions")
     .insert({
@@ -260,6 +271,29 @@ export async function applyRecoveryPlan(
   const parsed = applyRecoveryPlanInputSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, errors: [{ code: "INVALID_INPUT", message: parsed.error.message }] };
+  }
+
+  const { invokeApplyRecoveryPlanTransactional } = await import("@/lib/db/recovery-rpc");
+  const { data: planRow } = await ctx.client
+    .from("recovery_plans")
+    .select("workflow_run_id, plan_version")
+    .eq("id", parsed.data.recoveryPlanId)
+    .maybeSingle();
+  if (planRow?.workflow_run_id) {
+    const rpc = await invokeApplyRecoveryPlanTransactional(ctx.client, {
+      demoSessionId: ctx.demoSessionId,
+      workflowRunId: planRow.workflow_run_id as string,
+      recoveryPlanId: parsed.data.recoveryPlanId,
+      approvalId: parsed.data.approvalId,
+      idempotencyKey: `tool-apply-${parsed.data.recoveryPlanId.slice(0, 8)}-${parsed.data.approvalId.slice(0, 8)}`,
+      planVersion: (planRow.plan_version as number) ?? 1,
+    });
+    if (rpc.ok) {
+      return { ok: true, data: { applied: rpc.applied ?? 0, unresolved: rpc.unresolved ?? 0 } };
+    }
+    if (rpc.code !== "RPC_NOT_DEPLOYED") {
+      return { ok: false, errors: [{ code: rpc.code, message: rpc.message }] };
+    }
   }
 
   const { data: approval } = await ctx.client

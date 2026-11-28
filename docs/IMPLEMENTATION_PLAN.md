@@ -40,13 +40,16 @@
 - [x] Integration tests (RPC-gated when migration not applied)
 - [ ] Apply `20251127100004_phase4_transactional_booking.sql` to remote Supabase (manual)
 
-## Phase 5 — Workflow B (Recovery)
+## Phase 5 — Workflow B (Recovery) ✅ (current)
 
-- Impact analysis + Recovery agent + Approval Center
-- Schedule mutation tools + notification records
-- Recovery Center UX (signature demo)
+- [x] Recovery Center UI + disruption intake (Marcus preset)
+- [x] Deterministic three-strategy candidate generation + batched snapshot reads
+- [x] Impact / Recovery / Supervisor agents (mock default; live with approval)
+- [x] Manager approval + `apply_recovery_plan_transactional` RPC
+- [x] Mission Control timeline + Business Impact metrics API
+- [ ] Apply `20251128100006_phase5_transactional_recovery.sql` to remote Supabase (manual)
 
-## Phase 5 — Polish & submission
+## Phase 6 — Polish & submission
 
 - Business Impact metrics, How It Works for judges
 - Rate limiting / LLM budget guards

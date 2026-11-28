@@ -19,33 +19,52 @@ type AppointmentRow = {
   serviceName: string;
 };
 
+async function fetchAppointments(statusFilter: string): Promise<AppointmentRow[]> {
+  const params = new URLSearchParams();
+  if (statusFilter) params.set("status", statusFilter);
+  const res = await fetch(`/api/dispatch/appointments?${params.toString()}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message ?? "Failed to load appointments");
+  return (data.appointments ?? []) as AppointmentRow[];
+}
+
 export function DispatchBoardClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [technicianFilter, setTechnicianFilter] = useState("");
   const [allRows, setAllRows] = useState<AppointmentRow[]>([]);
+  const [refreshToken, setRefreshToken] = useState(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-  try {
-      const params = new URLSearchParams();
-      if (statusFilter) params.set("status", statusFilter);
-      const res = await fetch(`/api/dispatch/appointments?${params.toString()}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message ?? "Failed to load appointments");
-      setAllRows((data.appointments ?? []) as AppointmentRow[]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Load failed");
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter, technicianFilter]);
+  const reload = useCallback(() => {
+    setRefreshToken((n) => n + 1);
+  }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    fetchAppointments(statusFilter)
+      .then((rows) => {
+        if (!cancelled) {
+          setAllRows(rows);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Load failed");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [statusFilter, refreshToken]);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    reload();
+  }, [reload]);
 
   const rows = useMemo(
     () =>
@@ -66,7 +85,10 @@ export function DispatchBoardClient() {
         <select
           className="rounded-md border px-2 py-1 text-sm"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => {
+            setLoading(true);
+            setStatusFilter(e.target.value);
+          }}
           aria-label="Filter by status"
         >
           <option value="">All statuses</option>

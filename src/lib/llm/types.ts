@@ -67,4 +67,7 @@ export const WORKFLOW_LLM_LIMITS = {
   intakeMaxOutputTokens: 640,
   triageMaxOutputTokens: 640,
   supervisorMaxOutputTokens: 896,
+  recoveryImpactMaxOutputTokens: 320,
+  recoveryPlannerMaxOutputTokens: 512,
+  recoverySupervisorMaxOutputTokens: 384,
 } as const;

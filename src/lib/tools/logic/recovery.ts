@@ -8,11 +8,20 @@ export type RecoveryAssignment = {
   newEnd?: string;
   unresolved: boolean;
   reason?: string;
+  sameTimeReassignment?: boolean;
+  humanIntervention?: boolean;
 };
 
 export type RecoveryPlanPayload = {
   disruptionId: string;
+  strategyId?: string;
+  planVersion?: number;
   assignments: RecoveryAssignment[];
+  metrics?: Record<string, unknown>;
+  baseline?: Record<
+    string,
+    { technicianId: string; start: string; end: string; status: string; quotedPriceCents: number }
+  >;
 };
 
 export function findAffectedAppointments(
@@ -78,7 +87,7 @@ export function calculateImpactFromAssignments(
     if (a.toTechnicianId) {
       reassigned += 1;
       retained += appt.quoted_price_cents;
-      if (a.newStart) {
+      if (a.newStart && !a.sameTimeReassignment) {
         delayMinutes += 30;
       }
     }

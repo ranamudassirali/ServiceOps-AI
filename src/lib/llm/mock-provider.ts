@@ -355,6 +355,64 @@ export function completeWithMockProvider(
     };
   }
 
+  if (role === "impact_analysis") {
+    const body = lastUserText(request.messages);
+    const countMatch = body.match(/"affectedCount":(\d+)/);
+    const count = countMatch ? Number(countMatch[1]) : 0;
+    return {
+      executionMode: "mock",
+      model: request.model,
+      simulated: true,
+      finishReason: "stop",
+      usage,
+      message: {
+        role: "assistant",
+        content: jsonContent({
+          riskSummary: `${count} upcoming job(s) overlap the disruption window; prioritize urgent visits.`,
+          prioritizationNotes: ["Confirm in-progress jobs with dispatcher.", "Minimize customer delay on priority tier."],
+        }),
+      },
+    };
+  }
+
+  if (role === "recovery_planner") {
+    return {
+      executionMode: "mock",
+      model: request.model,
+      simulated: true,
+      finishReason: "stop",
+      usage,
+      message: {
+        role: "assistant",
+        content: jsonContent({
+          recommendedStrategyId: "customer_first",
+          rationale: "Customer-first preserves SLA on urgent visits with acceptable delay trade-offs.",
+          tradeoffs: ["May leave some lower-value slots unresolved if capacity is tight."],
+          unresolvedRisks: [],
+        }),
+      },
+    };
+  }
+
+  if (role === "recovery_supervisor") {
+    const accept = lastUserText(request.messages).includes('"validationPassed":true');
+    return {
+      executionMode: "mock",
+      model: request.model,
+      simulated: true,
+      finishReason: "stop",
+      usage,
+      message: {
+        role: "assistant",
+        content: jsonContent({
+          decision: accept ? "accept" : "reject",
+          summary: accept ? "Deterministic checks passed." : "Deterministic validation failed.",
+          findings: accept ? [] : [{ code: "VALIDATION", message: "See deterministic findings." }],
+        }),
+      },
+    };
+  }
+
   return {
     executionMode: "mock",
     model: request.model,
