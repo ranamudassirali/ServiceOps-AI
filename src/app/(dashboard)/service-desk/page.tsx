@@ -1,14 +1,13 @@
+import { PageHeader } from "@/components/design-system/page-header";
 import { ServiceDeskClient } from "@/features/service-desk/service-desk-client";
 
 export default function ServiceDeskPage() {
   return (
-    <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">AI Service Desk</h1>
-        <p className="text-sm text-muted-foreground">
-          Booking preparation workflow — mock mode by default (no LiteLLM credits during development).
-        </p>
-      </header>
+    <div className="space-y-6">
+      <PageHeader
+        title="AI Service Desk"
+        description="AI-assisted booking preparation with supervisor validation and transactional confirmation. Mock LLM by default during development."
+      />
       <ServiceDeskClient />
     </div>
   );

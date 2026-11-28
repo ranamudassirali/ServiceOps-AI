@@ -1,73 +1,90 @@
 import type { Metadata } from "next";
 
-import { Separator } from "@/components/ui/separator";
+import { PageHeader } from "@/components/design-system/page-header";
+import {
+  BOOKING_WORKFLOW_MAP,
+  RECOVERY_WORKFLOW_MAP,
+  WorkflowTimeline,
+} from "@/components/design-system/workflow-timeline";
+import { Card, CardContent } from "@/components/ui/card";
 
 export const metadata: Metadata = {
   title: "How It Works",
 };
 
-const agents = [
-  "Planner Agent — orchestrates workflow steps and replanning bounds",
-  "Customer Intake Agent — extracts request details from customer messages",
-  "Triage Agent — classifies urgency, service type, and eligibility",
-  "Recovery Agent — proposes strategies when technicians become unavailable",
-  "Supervisor Agent — validates cross-agent outcomes before execution",
-  "Communication Agent — drafts customer-facing confirmations (Haiku where possible)",
+const bookingAgents = [
+  "Planner — workflow plan and clarification bounds (Sonnet)",
+  "Customer Intake — identity, address, and preferences (Haiku)",
+  "Triage — service code, urgency, and safety flags (Haiku)",
+  "Supervisor — validates proposal vs catalogue and constraints (Sonnet)",
 ];
 
-const toolGroups = [
-  "Customer lookup/creation, service area validation, policy retrieval",
-  "Pricing, technician eligibility, availability, appointment creation",
-  "Conflict checks, impact analysis, recovery validation, schedule updates",
-  "Notification records for auditability",
+const recoveryAgents = [
+  "Impact Analysis — affected appointments and value at risk",
+  "Strategy generation — deterministic Customer / Revenue / Efficiency candidates",
+  "Recovery Planner — narrative rationale and tradeoffs (Sonnet)",
+  "Supervisor — deterministic validation plus optional LLM narrative",
 ];
 
 export default function HowItWorksPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">How It Works</h1>
-        <p className="text-sm text-muted-foreground">
-          ServiceOps AI is a coordinated team of LLM agents that call deterministic business tools
-          on the server. The UI exposes concise decision summaries and tool execution evidence—
-          not private reasoning traces.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title="How It Works"
+        description="Specialized agents call deterministic business tools on the server. The UI shows concise summaries and tool evidence — not private reasoning traces."
+      />
 
-      <Separator />
+      <Card className="shadow-none">
+        <CardContent className="space-y-3 p-5">
+          <h2 className="text-sm font-semibold">Workflow A — Autonomous service booking</h2>
+          <WorkflowTimeline nodes={BOOKING_WORKFLOW_MAP} />
+          <p className="text-sm text-muted-foreground">
+            Customer request → agents → scheduling and pricing tools → supervisor validation → customer confirmation →
+            transactional <code className="text-xs">confirm_workflow_booking</code> RPC.
+          </p>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+            {bookingAgents.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium">Workflow A — Autonomous Service Booking</h2>
-        <p className="text-sm text-muted-foreground">
-          Customer request → planner → intake → triage → tools (scheduling, quotation) → supervisor
-          → confirmation → persisted booking.
-        </p>
-      </section>
+      <Card className="shadow-none">
+        <CardContent className="space-y-3 p-5">
+          <h2 className="text-sm font-semibold">Workflow B — Autonomous service recovery</h2>
+          <WorkflowTimeline nodes={RECOVERY_WORKFLOW_MAP} />
+          <p className="text-sm text-muted-foreground">
+            Technician unavailable → impact analysis → strategy comparison → supervisor validation → manager approval →
+            transactional <code className="text-xs">apply_recovery_plan_transactional</code> RPC.
+          </p>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+            {recoveryAgents.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium">Workflow B — Autonomous Service Recovery</h2>
-        <p className="text-sm text-muted-foreground">
-          Technician unavailable → impact analysis → recovery planning → supervisor → human
-          approval → schedule updates → customer notification records.
-        </p>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium">Planned LLM agents</h2>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          {agents.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium">Shared deterministic tools</h2>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          {toolGroups.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
+      <section className="grid gap-4 md:grid-cols-2">
+        <Card className="shadow-none">
+          <CardContent className="p-5 text-sm text-muted-foreground">
+            <h3 className="font-semibold text-foreground">Deterministic tools</h3>
+            <p className="mt-2">
+              Pricing, eligibility, scheduling math, impact analysis, and database writes run in TypeScript with Zod
+              validation — not invented by the LLM.
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="shadow-none">
+          <CardContent className="p-5 text-sm text-muted-foreground">
+            <h3 className="font-semibold text-foreground">Human approval &amp; evidence</h3>
+            <p className="mt-2">
+              Supervisor validation and manager approval gates precede mutations. Mission Control persists agent steps
+              and tool execution records for audit.
+            </p>
+          </CardContent>
+        </Card>
       </section>
     </div>
   );

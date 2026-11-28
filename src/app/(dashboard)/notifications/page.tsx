@@ -1,10 +1,14 @@
-import { ComingSoonPanel } from "@/components/layout/coming-soon-panel";
+import { PageHeader } from "@/components/design-system/page-header";
+import { NotificationsClient } from "@/features/notifications/notifications-client";
 
 export default function NotificationsPage() {
   return (
-    <ComingSoonPanel
-      title="Notifications"
-      description="Customer and internal comms log tied to workflow execution."
-    />
+    <div className="space-y-6">
+      <PageHeader
+        title="Notifications"
+        description="Simulated customer and internal comms outbox tied to workflow execution."
+      />
+      <NotificationsClient />
+    </div>
   );
 }

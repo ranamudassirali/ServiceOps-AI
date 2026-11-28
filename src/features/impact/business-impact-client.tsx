@@ -1,67 +1,184 @@
 "use client";
 
 import { useCallback, useState } from "react";
+
+import { EmptyState } from "@/components/design-system/empty-state";
+import { ErrorState } from "@/components/design-system/error-state";
+import { MetricCard } from "@/components/design-system/metric-card";
+import { formatUsdFromCents } from "@/lib/format/money";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+
+type ImpactPayload = {
+  mode?: string;
+  workflowStatus?: string;
+  proposedMetrics?: Record<string, number>;
+  appliedMetrics?: Record<string, number>;
+};
+
+function readRunIdFromUrl(): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("runId") ?? "";
+}
 
 export function BusinessImpactClient() {
-  const [runId, setRunId] = useState("");
-  const [data, setData] = useState<Record<string, unknown> | null>(null);
+  const [runId, setRunId] = useState(readRunIdFromUrl);
+  const [data, setData] = useState<ImpactPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     if (!runId.trim()) return;
+    setLoading(true);
     setError(null);
-    const res = await fetch(`/api/recovery/impact?workflowRunId=${encodeURIComponent(runId)}`);
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.message ?? "Load failed");
-    setData(json);
+    try {
+      const res = await fetch(`/api/recovery/impact?workflowRunId=${encodeURIComponent(runId)}`);
+      const json = (await res.json()) as ImpactPayload & { message?: string };
+      if (!res.ok) throw new Error(json.message ?? "Load failed");
+      setData(json);
+    } catch (e) {
+      setData(null);
+      setError(e instanceof Error ? e.message : "Load failed");
+    } finally {
+      setLoading(false);
+    }
   }, [runId]);
 
-  const metrics = (data?.proposedMetrics ?? data?.appliedMetrics) as Record<string, number> | undefined;
+  const proposed = data?.proposedMetrics;
+  const applied = data?.appliedMetrics ?? (data?.mode === "applied" ? data?.proposedMetrics : undefined);
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Metrics are grounded in recovery plan assignments — scheduled booking value, not collected revenue.
-      </p>
+    <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
-        <input
-          className="min-w-64 flex-1 rounded-md border px-3 py-2 text-sm"
+        <Input
+          className="min-w-64 flex-1"
           placeholder="Recovery workflow run ID"
           value={runId}
           onChange={(e) => setRunId(e.target.value)}
+          aria-label="Recovery workflow run ID"
         />
-        <Button type="button" variant="outline" onClick={() => void load().catch((e) => setError(e.message))}>
-          Load metrics
+        <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}>
+          {loading ? "Loading…" : "Load metrics"}
         </Button>
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      {data && (
-        <div className="rounded-md border p-4 text-sm">
-          <p>
-            Mode: <strong>{String(data.mode)}</strong> · Workflow: {String(data.workflowStatus ?? "—")}
+
+      {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
+
+      {!data && !error ? (
+        <EmptyState
+          title="Load a recovery workflow"
+          description="Enter a recovery workflow run ID from Recovery Center or Mission Control to view grounded impact metrics."
+        />
+      ) : null}
+
+      {data && proposed ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            Mode: <strong className="text-foreground">{String(data.mode)}</strong>
+            {data.workflowStatus ? ` · Workflow status: ${data.workflowStatus}` : ""}. Monetary values are{" "}
+            <strong>scheduled booking value</strong>, not collected revenue.
           </p>
-          {metrics && (
-            <ul className="mt-3 grid gap-1 md:grid-cols-2">
-              <li>Affected: {metrics.affectedCount}</li>
-              <li>Recovered: {metrics.recoveredCount}</li>
-              <li>Unresolved: {metrics.unresolvedCount}</li>
-              <li>
-                Recovery rate:{" "}
-                {metrics.affectedCount
-                  ? `${Math.round((100 * (metrics.recoveredCount ?? 0)) / metrics.affectedCount)}%`
-                  : "—"}
-              </li>
-              <li>Value at risk: ${((metrics.scheduledValueAtRiskCents ?? 0) / 100).toFixed(2)}</li>
-              <li>Value preserved: ${((metrics.scheduledValuePreservedCents ?? 0) / 100).toFixed(2)}</li>
-              <li>Still at risk: ${((metrics.scheduledValueStillAtRiskCents ?? 0) / 100).toFixed(2)}</li>
-              <li>Average delay (min): {metrics.averageDelayMinutes}</li>
-              <li>Same-time reassignments: {metrics.sameTimeReassignmentCount}</li>
-              <li>Rescheduled: {metrics.rescheduledCount}</li>
-            </ul>
-          )}
-        </div>
-      )}
+
+          <ImpactMetricsSection title="Proposed recovery" metrics={proposed} />
+          {applied ? <ImpactMetricsSection title="Applied recovery" metrics={applied} /> : null}
+
+          <Card className="shadow-none">
+            <CardHeader>
+              <CardTitle className="text-base">Appointment outcomes</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <BarCompare
+                label="Recovered vs unresolved"
+                leftLabel="Recovered"
+                left={proposed.recoveredCount ?? 0}
+                rightLabel="Unresolved"
+                right={proposed.unresolvedCount ?? 0}
+              />
+              <BarCompare
+                label="Preserved vs remaining booking value"
+                leftLabel="Preserved"
+                left={proposed.scheduledValuePreservedCents ?? 0}
+                rightLabel="At risk"
+                right={proposed.scheduledValueStillAtRiskCents ?? 0}
+                currency
+              />
+              <BarCompare
+                label="Same-time vs rescheduled"
+                leftLabel="Same-time"
+                left={proposed.sameTimeReassignmentCount ?? 0}
+                rightLabel="Rescheduled"
+                right={proposed.rescheduledCount ?? 0}
+              />
+            </CardContent>
+          </Card>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function ImpactMetricsSection({ title, metrics }: { title: string; metrics: Record<string, number> }) {
+  const rate =
+    metrics.affectedCount > 0
+      ? `${Math.round((100 * (metrics.recoveredCount ?? 0)) / metrics.affectedCount)}%`
+      : "—";
+
+  return (
+    <div className="space-y-3">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <MetricCard label="Affected appointments" value={metrics.affectedCount ?? "—"} />
+        <MetricCard label="Recovered" value={metrics.recoveredCount ?? "—"} tone="success" />
+        <MetricCard label="Unresolved" value={metrics.unresolvedCount ?? "—"} tone={metrics.unresolvedCount ? "warning" : "default"} />
+        <MetricCard label="Recovery rate" value={rate} />
+        <MetricCard
+          label="Scheduled value at risk"
+          value={formatUsdFromCents(metrics.scheduledValueAtRiskCents)}
+        />
+        <MetricCard label="Value preserved" value={formatUsdFromCents(metrics.scheduledValuePreservedCents)} tone="success" />
+        <MetricCard label="Remaining at risk" value={formatUsdFromCents(metrics.scheduledValueStillAtRiskCents)} />
+        <MetricCard label="Average delay (min)" value={metrics.averageDelayMinutes ?? "—"} />
+      </div>
+    </div>
+  );
+}
+
+function BarCompare({
+  label,
+  leftLabel,
+  left,
+  rightLabel,
+  right,
+  currency,
+}: {
+  label: string;
+  leftLabel: string;
+  left: number;
+  rightLabel: string;
+  right: number;
+  currency?: boolean;
+}) {
+  const total = left + right || 1;
+  const leftPct = Math.round((100 * left) / total);
+  const rightPct = 100 - leftPct;
+  const fmt = (v: number) => (currency ? formatUsdFromCents(v) : String(v));
+
+  return (
+    <div>
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-muted">
+        <div className="bg-primary" style={{ width: `${leftPct}%` }} title={`${leftLabel}: ${fmt(left)}`} />
+        <div className="bg-warning" style={{ width: `${rightPct}%` }} title={`${rightLabel}: ${fmt(right)}`} />
+      </div>
+      <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+        <span>
+          {leftLabel}: {fmt(left)}
+        </span>
+        <span>
+          {rightLabel}: {fmt(right)}
+        </span>
+      </div>
     </div>
   );
 }

@@ -1,9 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { SectionHeader } from "@/components/design-system/section-header";
+import { StrategyCard } from "@/components/design-system/strategy-card";
+import { ErrorState } from "@/components/design-system/error-state";
+import { MetricCard } from "@/components/design-system/metric-card";
+import { StatusBadge, workflowStatusTone } from "@/components/design-system/status-badge";
+import { RecoveryAssignmentTable } from "@/features/recovery/recovery-assignment-table";
+import { RecoveryStepProgress, deriveRecoveryStepIndex } from "@/features/recovery/recovery-step-progress";
+import { formatChicagoDateTime } from "@/lib/format/datetime";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   pickActiveDisruptionId,
   readSelectedDisruptionId,
@@ -37,7 +48,8 @@ type WorkflowState = {
   recommendation?: { recommendedStrategyId: string; rationale: string; strategiesConverged?: boolean };
   supervisor?: { decision: string; summary: string; findings: Array<{ code: string; message: string }> };
   selectedStrategyId?: string;
-  execution?: { appliedCount?: number; unresolvedCount?: number };
+  selectedPlanId?: string;
+  execution?: { applied?: boolean; appliedCount?: number; unresolvedCount?: number };
   status?: string;
   failure?: { message?: string; category?: string };
 };
@@ -305,71 +317,158 @@ export function RecoveryCenterClient() {
   const analysisLocked = workflowStatus === "awaiting_approval" || workflowStatus === "completed";
   const canStartAnalysis = Boolean(disruptionId) && !busy && !hydrating && !analysisLocked;
   const failedPriorRun = workflowStatus === "failed" || workflowStatus === "running";
+  const isCompleted = workflowStatus === "completed";
+  const techMap = useMemo(
+    () => new Map(technicians.map((t) => [t.id, `${t.employeeCode} — ${t.name}`])),
+    [technicians],
+  );
+  const activeDisruption = activeDisruptions.find((d) => d.id === disruptionId);
+  const activeTech = technicians.find((t) => t.id === activeDisruption?.technicianId);
+  const displayMetrics =
+    state?.strategies?.find((s) => s.strategyId === selectedStrategy)?.metrics ??
+    state?.strategies?.find((s) => s.strategyId === state.recommendation?.recommendedStrategyId)?.metrics;
+  const planId =
+    state?.selectedPlanId ??
+    state?.strategies?.find((s) => s.strategyId === selectedStrategy)?.recoveryPlanId ??
+    state?.strategies?.find((s) => s.strategyId === state.recommendation?.recommendedStrategyId)?.recoveryPlanId;
+  const stepIndex = deriveRecoveryStepIndex({
+    disruptionId,
+    hasImpact: Boolean(state?.impact),
+    hasStrategies: Boolean(state?.strategies?.length),
+    hasSupervisor: Boolean(state?.supervisor),
+    awaitingApproval: workflowStatus === "awaiting_approval",
+    completed: isCompleted,
+  });
 
   return (
-    <div className="space-y-8">
-      <p className="text-sm text-muted-foreground">
-        Workflow B — report a disruption, analyze grounded impact, compare strategies, approve, and apply recovery
-        transactionally. LLM runs in mock mode during tests and local dev unless explicitly enabled live.
-      </p>
+    <div className="space-y-6">
+      <RecoveryStepProgress currentIndex={stepIndex} completed={isCompleted} />
 
-      {hydrating && <p className="text-sm text-muted-foreground">Loading session disruptions…</p>}
-      {info && <p className="text-sm text-primary">{info}</p>}
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {hydrating ? <p className="text-sm text-muted-foreground">Loading session…</p> : null}
+      {info ? <p className="text-sm text-primary">{info}</p> : null}
+      {error ? <ErrorState message={error} /> : null}
 
-      {activeDisruptions.length > 0 && (
-        <section className="space-y-2 rounded-md border border-dashed p-4">
-          <h2 className="text-sm font-medium">Active disruptions in this session</h2>
-          <ul className="space-y-2">
-            {activeDisruptions.map((d) => {
-              const tech = technicians.find((t) => t.id === d.technicianId);
-              return (
-                <li key={d.id}>
-                  <button
-                    type="button"
-                    className={`w-full rounded-md border p-2 text-left text-sm ${disruptionId === d.id ? "border-primary bg-muted/40" : ""}`}
-                    onClick={() => void selectDisruption(d.id)}
-                    disabled={busy}
-                  >
-                    <span className="font-medium">{tech?.employeeCode ?? "Tech"}</span>
-                    <span className="text-muted-foreground"> — {d.reason.slice(0, 80)}</span>
-                    <br />
-                    <code className="text-xs">{d.id}</code>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+      {isCompleted && state?.execution ? (
+        <Card className="border-success/40 bg-success/10 shadow-none">
+          <CardContent className="space-y-3 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge tone="success">Recovery executed</StatusBadge>
+              {state.execution.unresolvedCount ? (
+                <StatusBadge tone="warning">Partially resolved</StatusBadge>
+              ) : (
+                <StatusBadge tone="success">Fully resolved</StatusBadge>
+              )}
+            </div>
+            <p className="text-sm">
+              Applied <strong>{state.execution.appliedCount ?? 0}</strong> reassignment(s); unresolved{" "}
+              <strong>{state.execution.unresolvedCount ?? 0}</strong>.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/dispatch" className="text-sm font-medium text-primary hover:underline">
+                Dispatch Board
+              </Link>
+              {runId ? (
+                <Link
+                  href={`/mission-control?runId=${encodeURIComponent(runId)}`}
+                  className="text-sm font-medium text-primary hover:underline"
+                >
+                  Mission Control
+                </Link>
+              ) : null}
+              {runId ? (
+                <Link
+                  href={`/impact?runId=${encodeURIComponent(runId)}`}
+                  className="text-sm font-medium text-primary hover:underline"
+                >
+                  Business Impact
+                </Link>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {activeDisruption ? (
+        <Card className="shadow-none">
+          <CardContent className="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
+            <div>
+              <p className="font-medium">{activeTech?.name ?? "Technician"} unavailable</p>
+              <p className="text-muted-foreground">{activeDisruption.reason}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                From {formatChicagoDateTime(activeDisruption.unavailableFrom)}
+                {activeDisruption.unavailableUntil
+                  ? ` · until ${formatChicagoDateTime(activeDisruption.unavailableUntil)}`
+                  : ""}{" "}
+                · America/Chicago
+              </p>
+            </div>
+            {workflowStatus ? <StatusBadge tone={workflowStatusTone(workflowStatus)}>{workflowStatus}</StatusBadge> : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {activeDisruptions.length > 1 ? (
+        <div className="flex flex-wrap gap-2">
+          {activeDisruptions.map((d) => {
+            const tech = technicians.find((t) => t.id === d.technicianId);
+            return (
+              <Button
+                key={d.id}
+                type="button"
+                size="sm"
+                variant={disruptionId === d.id ? "default" : "outline"}
+                disabled={busy}
+                onClick={() => void selectDisruption(d.id)}
+              >
+                {tech?.employeeCode ?? "Tech"}
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {(state?.impact || displayMetrics) && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <MetricCard label="Affected" value={displayMetrics?.affectedCount ?? state?.impact?.affectedCount ?? "—"} />
+          <MetricCard label="Recovered" value={displayMetrics?.recoveredCount ?? "—"} tone="success" />
+          <MetricCard
+            label="Unresolved"
+            value={isCompleted ? (state?.execution?.unresolvedCount ?? displayMetrics?.unresolvedCount ?? "—") : (displayMetrics?.unresolvedCount ?? "—")}
+            tone={displayMetrics?.unresolvedCount ? "warning" : "default"}
+          />
+          <MetricCard
+            label="Original exposure"
+            value={formatUsd(state?.impact?.scheduledValueAtRiskCents ?? 0)}
+            hint="At disruption analysis"
+          />
+          <MetricCard
+            label="Value preserved"
+            value={formatUsd((displayMetrics?.scheduledValuePreservedCents as number) ?? 0)}
+            tone="success"
+          />
+          <MetricCard
+            label={isCompleted ? "Remaining at risk" : "Exposure in plan"}
+            value={formatUsd(
+              (displayMetrics?.scheduledValueStillAtRiskCents as number) ??
+                (displayMetrics?.scheduledValueAtRiskCents as number) ??
+                0,
+            )}
+            tone="warning"
+          />
+        </div>
       )}
 
-      <section className="space-y-3 rounded-md border p-4">
-        <h2 className="text-lg font-medium">1. Report disruption</h2>
+      <Card className="shadow-none">
+        <CardContent className="space-y-3 p-4">
+        <SectionHeader step={1} title="Report disruption" description="No appointments change until manager approval." />
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" disabled={busy} onClick={reportMarcusPreset}>
             One-click: Marcus Rivera (TCH-07)
           </Button>
         </div>
-        <div className="grid gap-2 md:grid-cols-2">
-          <select
-            className="rounded-md border px-2 py-2 text-sm"
-            value={technicianId}
-            onChange={(e) => setTechnicianId(e.target.value)}
-            aria-label="Technician"
-          >
-            <option value="">Select technician…</option>
-            {technicians.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.employeeCode} — {t.name}
-              </option>
-            ))}
-          </select>
-          <input
-            className="rounded-md border px-2 py-2 text-sm"
-            placeholder="Unavailability reason"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
+        <div className="grid gap-3 md:grid-cols-2">
+          <TechnicianSelect technicians={technicians} technicianId={technicianId} setTechnicianId={setTechnicianId} />
+          <ReasonInput reason={reason} setReason={setReason} />
         </div>
         <Button type="button" disabled={busy || !technicianId || reason.length < 3} onClick={reportDisruption}>
           Report disruption
@@ -379,10 +478,12 @@ export function RecoveryCenterClient() {
             Disruption ID: <code className="text-foreground">{disruptionId}</code> (appointments not auto-rescheduled)
           </p>
         )}
-      </section>
+        </CardContent>
+      </Card>
 
-      <section className="space-y-3 rounded-md border p-4">
-        <h2 className="text-lg font-medium">2. Impact &amp; recovery analysis</h2>
+      <Card className="shadow-none">
+        <CardContent className="space-y-3 p-4">
+        <SectionHeader step={2} title="Impact & recovery analysis" />
         <Button type="button" disabled={!canStartAnalysis} onClick={startAnalysis}>
           {failedPriorRun && state ? "Retry recovery analysis" : "Start recovery analysis"}
         </Button>
@@ -401,94 +502,146 @@ export function RecoveryCenterClient() {
             </Link>
           </p>
         )}
-      </section>
+        </CardContent>
+      </Card>
 
       {state?.strategies && state.strategies.length > 0 && (
-        <section className="space-y-3 rounded-md border p-4">
-          <h2 className="text-lg font-medium">3. Strategies</h2>
+        <Card className="shadow-none">
+          <CardContent className="space-y-3 p-4">
+          <SectionHeader step={3} title="Compare strategies" />
           {state.recommendation?.strategiesConverged && (
-            <p className="text-sm text-amber-700">Strategies converged to the same feasible assignment set.</p>
+            <p className="text-sm text-warning-foreground">
+              Evaluated outcomes are equivalent according to persisted assignment evidence.
+            </p>
           )}
-          <p className="text-sm">{state.recommendation?.rationale}</p>
-          <div className="grid gap-2 md:grid-cols-3">
+          {state.recommendation?.recommendedStrategyId ? (
+            <p className="text-xs text-muted-foreground">
+              Recommended: <strong className="text-foreground">{state.recommendation.recommendedStrategyId.replaceAll("_", " ")}</strong>
+              {selectedStrategy ? (
+                <>
+                  {" "}
+                  · Selected: <strong className="text-foreground">{selectedStrategy.replaceAll("_", " ")}</strong>
+                </>
+              ) : null}
+            </p>
+          ) : null}
+          <p className="text-sm text-muted-foreground">{state.recommendation?.rationale}</p>
+          <div className="grid gap-3 md:grid-cols-3">
             {state.strategies.map((s) => (
-              <label
+              <StrategyCard
                 key={s.strategyId}
-                className={`cursor-pointer rounded-md border p-3 text-sm ${selectedStrategy === s.strategyId ? "border-primary" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name="strategy"
-                  className="mr-2"
-                  checked={selectedStrategy === s.strategyId}
-                  onChange={() => setSelectedStrategy(s.strategyId)}
-                />
-                <span className="font-medium">{s.strategyId.replaceAll("_", " ")}</span>
-                {s.convergedSameAs && (
-                  <Badge variant="outline" className="ml-2">
-                    same as {s.convergedSameAs}
-                  </Badge>
-                )}
-                <ul className="mt-2 text-xs text-muted-foreground">
-                  <li>Recovered: {s.metrics.recoveredCount}</li>
-                  <li>Unresolved: {s.metrics.unresolvedCount}</li>
-                  <li>Value preserved: {formatUsd(s.metrics.scheduledValuePreservedCents as number)}</li>
-                  <li>Avg delay: {s.metrics.averageDelayMinutes} min</li>
-                </ul>
-              </label>
+                strategyId={s.strategyId}
+                metrics={s.metrics}
+                recommended={state.recommendation?.recommendedStrategyId === s.strategyId}
+                convergedNote={s.convergedSameAs ? `Same assignments as ${s.convergedSameAs}` : undefined}
+                selected={selectedStrategy === s.strategyId}
+                onSelect={() => setSelectedStrategy(s.strategyId)}
+              />
             ))}
           </div>
-        </section>
+          {planId ? (
+            <div className="space-y-2 pt-2">
+              <h3 className="text-sm font-semibold">Before and after assignments</h3>
+              <RecoveryAssignmentTable planId={planId} techniciansById={techMap} />
+            </div>
+          ) : null}
+          </CardContent>
+        </Card>
       )}
 
       {state?.supervisor && (
-        <section className="space-y-2 rounded-md border p-4">
-          <h2 className="text-lg font-medium">4. Supervisor validation</h2>
+        <Card className="shadow-none">
+          <CardContent className="space-y-2 p-4">
+          <SectionHeader step={4} title="Supervisor validation" />
           <Badge variant={state.supervisor.decision === "accept" ? "default" : "destructive"}>
             {state.supervisor.decision}
           </Badge>
           <p className="text-sm">{state.supervisor.summary}</p>
+          <p className="text-xs text-muted-foreground">
+            Approval readiness:{" "}
+            {state.supervisor.decision === "accept" ? (
+              <span className="font-medium text-success">Ready for manager approval</span>
+            ) : (
+              <span className="font-medium text-destructive">Not ready — resolve findings first</span>
+            )}
+          </p>
           {state.supervisor.findings?.map((f) => (
             <p key={f.code} className="text-xs text-destructive">
               {f.code}: {f.message}
             </p>
           ))}
-        </section>
+          </CardContent>
+        </Card>
       )}
 
-      <section className="space-y-2 rounded-md border p-4">
-        <h2 className="text-lg font-medium">5. Manager approval</h2>
-        <p className="text-sm text-muted-foreground">Status: {workflowStatus ?? "—"}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            disabled={busy || !runId || workflowStatus !== "awaiting_approval"}
-            onClick={approve}
-          >
-            Approve &amp; apply
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || !runId || workflowStatus !== "awaiting_approval"}
-            onClick={reject}
-          >
-            Reject
-          </Button>
-          <Link href="/dispatch" className="inline-flex h-9 items-center rounded-md border px-3 text-sm">
-            Dispatch Board
-          </Link>
-          <Link href="/impact" className="inline-flex h-9 items-center rounded-md border px-3 text-sm">
-            Business impact
-          </Link>
-        </div>
-        {state?.execution && (
-          <p className="text-sm">
-            Applied {state.execution.appliedCount ?? 0} job(s); unresolved{" "}
-            {state.execution.unresolvedCount ?? 0}.
-          </p>
-        )}
-      </section>
+      {!isCompleted ? (
+        <Card className="shadow-none">
+          <CardContent className="space-y-2 p-4">
+            <SectionHeader
+              step={5}
+              title="Human approval"
+              description="No schedule changes until you approve. Reject stops without mutating appointments."
+            />
+            {workflowStatus === "awaiting_approval" ? (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" disabled={busy || !runId} onClick={approve}>
+                  Approve &amp; apply recovery
+                </Button>
+                <Button type="button" variant="outline" disabled={busy || !runId} onClick={reject}>
+                  Reject
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Approval actions appear when supervisor validation completes and status is awaiting approval.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+function TechnicianSelect({
+  technicians,
+  technicianId,
+  setTechnicianId,
+}: {
+  technicians: Technician[];
+  technicianId: string;
+  setTechnicianId: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor="recovery-tech">Technician</Label>
+      <select
+        id="recovery-tech"
+        className="flex h-9 w-full rounded-lg border border-input bg-background px-3 text-sm"
+        value={technicianId}
+        onChange={(e) => setTechnicianId(e.target.value)}
+      >
+        <option value="">Select technician…</option>
+        {technicians.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.employeeCode} — {t.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function ReasonInput({ reason, setReason }: { reason: string; setReason: (v: string) => void }) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor="recovery-reason">Disruption reason</Label>
+      <Input
+        id="recovery-reason"
+        placeholder="Unavailability reason"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
     </div>
   );
 }
@@ -510,7 +663,7 @@ function ImpactSummaryBlock({
         <ul className="max-h-40 overflow-y-auto text-xs text-muted-foreground">
           {impact.appointmentSummaries.map((a) => (
             <li key={a.id}>
-              {a.customerName} — {a.status} — {new Date(a.scheduledStart).toLocaleString()}
+              {a.customerName} — {a.status} — {formatChicagoDateTime(a.scheduledStart)}
             </li>
           ))}
         </ul>

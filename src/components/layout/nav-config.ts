@@ -7,8 +7,8 @@ import {
   Gauge,
   LayoutDashboard,
   LifeBuoy,
+  RotateCcw,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
 } from "lucide-react";
 
@@ -17,77 +17,101 @@ export type NavItem = {
   href: string;
   icon: LucideIcon;
   description: string;
-  /** Shown in the shell when the route is not implemented yet. */
-  planned?: boolean;
 };
 
-export const primaryNav: NavItem[] = [
-  {
-    title: "Overview",
-    href: "/overview",
-    icon: LayoutDashboard,
-    description: "Operations snapshot and demo session status",
-  },
-  {
-    title: "AI Service Desk",
-    href: "/service-desk",
-    icon: LifeBuoy,
-    description: "Customer intake and booking preparation workflow",
-  },
-  {
-    title: "Mission Control",
-    href: "/mission-control",
-    icon: Activity,
-    description: "Agent steps, tool evidence, and supervisor outcomes",
-  },
-  {
-    title: "Dispatch Board",
-    href: "/dispatch",
-    icon: CalendarDays,
-    description: "Session appointments, technicians, and status filters",
-  },
-  {
-    title: "Recovery Center",
-    href: "/recovery",
-    icon: Sparkles,
-    description: "Disruption impact and recovery workflows (planned)",
-    planned: true,
-  },
-  {
-    title: "Approval Center",
-    href: "/approvals",
-    icon: ClipboardCheck,
-    description: "Human-in-the-loop decisions (planned)",
-    planned: true,
-  },
-  {
-    title: "Business Impact",
-    href: "/impact",
-    icon: TrendingUp,
-    description: "Revenue and SLA risk signals (planned)",
-    planned: true,
-  },
-];
+export type NavSection = {
+  label: string;
+  items: NavItem[];
+};
 
-export const secondaryNav: NavItem[] = [
-  {
-    title: "How It Works",
-    href: "/how-it-works",
-    icon: Gauge,
-    description: "Agent architecture for judges and operators",
-  },
-  {
-    title: "Security",
-    href: "/security",
-    icon: ShieldCheck,
-    description: "Data handling and demo isolation",
-    planned: true,
-  },
-  {
-    title: "Notifications",
-    href: "/notifications",
-    icon: Bell,
-    description: "Customer and internal comms log (planned)",
-    planned: true,
-  },
-];
+export const workspaceNav: NavSection = {
+  label: "Workspace",
+  items: [
+    {
+      title: "Overview",
+      href: "/overview",
+      icon: LayoutDashboard,
+      description: "Operational command center",
+    },
+    {
+      title: "AI Service Desk",
+      href: "/service-desk",
+      icon: LifeBuoy,
+      description: "AI-assisted booking workspace",
+    },
+    {
+      title: "Dispatch Board",
+      href: "/dispatch",
+      icon: CalendarDays,
+      description: "Technician schedule",
+    },
+  ],
+};
+
+export const intelligenceNav: NavSection = {
+  label: "Intelligence",
+  items: [
+    {
+      title: "Recovery Center",
+      href: "/recovery",
+      icon: RotateCcw,
+      description: "Disruption impact and recovery",
+    },
+    {
+      title: "Agent Mission Control",
+      href: "/mission-control",
+      icon: Activity,
+      description: "Workflow observability",
+    },
+    {
+      title: "Business Impact",
+      href: "/impact",
+      icon: TrendingUp,
+      description: "Recovery analytics",
+    },
+  ],
+};
+
+export const operationsNav: NavSection = {
+  label: "Operations",
+  items: [
+    {
+      title: "Approval Center",
+      href: "/approvals",
+      icon: ClipboardCheck,
+      description: "Human approval inbox",
+    },
+    {
+      title: "Notifications",
+      href: "/notifications",
+      icon: Bell,
+      description: "Simulated comms outbox",
+    },
+  ],
+};
+
+export const resourcesNav: NavSection = {
+  label: "Resources",
+  items: [
+    {
+      title: "How It Works",
+      href: "/how-it-works",
+      icon: Gauge,
+      description: "Architecture for judges",
+    },
+    {
+      title: "Security",
+      href: "/security",
+      icon: ShieldCheck,
+      description: "Demo isolation and trust",
+    },
+  ],
+};
+
+export const navSections: NavSection[] = [workspaceNav, intelligenceNav, operationsNav, resourcesNav];
+
+/** @deprecated Use navSections — kept for tests referencing flat nav */
+export const primaryNav = [...workspaceNav.items, ...intelligenceNav.items.slice(0, 2), ...operationsNav.items.slice(0, 1)];
+export const secondaryNav = [...intelligenceNav.items.slice(2), ...operationsNav.items.slice(1), ...resourcesNav.items];
+
+export const WORKSPACE_NAME = "Texas Comfort HVAC";

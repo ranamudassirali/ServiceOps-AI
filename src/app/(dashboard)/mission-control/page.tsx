@@ -1,15 +1,19 @@
+import { Suspense } from "react";
+
+import { PageHeader } from "@/components/design-system/page-header";
+import { LoadingSkeleton } from "@/components/design-system/loading-skeleton";
 import { MissionControlClient } from "@/features/mission-control/mission-control-client";
 
 export default function MissionControlPage() {
   return (
-    <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Agent Mission Control</h1>
-        <p className="text-sm text-muted-foreground">
-          Agent summaries, tool evidence, and supervisor validation from persisted workflow runs.
-        </p>
-      </header>
-      <MissionControlClient />
+    <div className="space-y-6">
+      <PageHeader
+        title="Agent Mission Control"
+        description="Workflow observability with agent summaries, tool evidence, supervisor outcomes, and execution mode from persisted runs."
+      />
+      <Suspense fallback={<LoadingSkeleton rows={4} />}>
+        <MissionControlClient />
+      </Suspense>
     </div>
   );
 }
