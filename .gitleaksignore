@@ -1,0 +1,72 @@
+# Phase 8.1 — verified false positives (generic-api-key on public budget namespace + test idempotency labels).
+# Not credentials; do not disable generic-api-key globally. Fingerprints from gitleaks git . --redact (2026-11-28).
+
+# .env.example — comment documents isolated test ledger row name (not SUPABASE/LiteLLM secrets)
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:.env.example:generic-api-key:18
+
+# scripts/gen-phase7-integration-budget-migration.mjs — generator emits SQL for budget_key phase7_integration_test
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:21
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:131
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:157
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:159
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:174
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:177
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:186
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:188
+
+# tests/helpers/phase7-isolated-db.ts — exported constant naming the isolated ledger row
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:tests/helpers/phase7-isolated-db.ts:generic-api-key:5
+
+# tests/integration/phase7-sql-regression.integration.test.ts — PostgREST filters on test budget row
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:tests/integration/phase7-sql-regression.integration.test.ts:generic-api-key:190
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:tests/integration/phase7-sql-regression.integration.test.ts:generic-api-key:234
+
+# docs/PHASE7_OPERATOR_VERIFICATION.md — RPC example p_budget_key for integration test namespace
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:docs/PHASE7_OPERATOR_VERIFICATION.md:generic-api-key:62
+
+# docs/PHASE8_IMPLEMENTATION_REPORT.md — prose reference to test budget_key (not a secret)
+96898a8656fba5cb8fd6086fe6128b45f30f13cf:docs/PHASE8_IMPLEMENTATION_REPORT.md:generic-api-key:173
+
+# supabase/migrations/20251128100016_phase7_integration_test_budget.sql — ledger row identifier in SQL (public namespace)
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:46
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:72
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:74
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:88
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:91
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:93
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:102
+d1dd545c3a179e3eaa74c375cd15b8b1f9192cb1:supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:104
+
+# tests/integration/recovery-rpc.integration.test.ts — synthetic RPC idempotencyKey labels for negative tests
+6d1c1e97d97e1ea188e7439794d0e8fb8a095b30:tests/integration/recovery-rpc.integration.test.ts:generic-api-key:193
+6d1c1e97d97e1ea188e7439794d0e8fb8a095b30:tests/integration/recovery-rpc.integration.test.ts:generic-api-key:229
+6d1c1e97d97e1ea188e7439794d0e8fb8a095b30:tests/integration/recovery-rpc.integration.test.ts:generic-api-key:304
+6d1c1e97d97e1ea188e7439794d0e8fb8a095b30:tests/integration/recovery-rpc.integration.test.ts:generic-api-key:327
+
+# Global fingerprints (gitleaks detect --no-git / working tree; same lines as above)
+.env.example:generic-api-key:18
+scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:21
+scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:131
+scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:157
+scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:159
+scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:174
+scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:177
+scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:186
+scripts/gen-phase7-integration-budget-migration.mjs:generic-api-key:188
+tests/helpers/phase7-isolated-db.ts:generic-api-key:5
+tests/integration/phase7-sql-regression.integration.test.ts:generic-api-key:190
+tests/integration/phase7-sql-regression.integration.test.ts:generic-api-key:234
+docs/PHASE7_OPERATOR_VERIFICATION.md:generic-api-key:62
+docs/PHASE8_IMPLEMENTATION_REPORT.md:generic-api-key:173
+supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:46
+supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:72
+supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:74
+supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:88
+supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:91
+supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:93
+supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:102
+supabase/migrations/20251128100016_phase7_integration_test_budget.sql:generic-api-key:104
+tests/integration/recovery-rpc.integration.test.ts:generic-api-key:193
+tests/integration/recovery-rpc.integration.test.ts:generic-api-key:229
+tests/integration/recovery-rpc.integration.test.ts:generic-api-key:304
+tests/integration/recovery-rpc.integration.test.ts:generic-api-key:327
