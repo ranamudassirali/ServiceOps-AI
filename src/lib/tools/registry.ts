@@ -127,7 +127,8 @@ export const toolRegistry = {
   },
   getAvailableSlots: {
     name: "getAvailableSlots",
-    description: "List bookable slots with eligible technicians.",
+    description:
+      "List bookable slots. Required JSON fields: serviceId (uuid), fromDate and toDate (ISO datetime), address {line1,city,state,postalCode}.",
     operation: "read",
     permission: ToolPermission.READ_SCHEDULING,
     inputSchema: getAvailableSlotsInputSchema,
@@ -136,7 +137,8 @@ export const toolRegistry = {
   },
   getEligibleTechnicians: {
     name: "getEligibleTechnicians",
-    description: "Technicians qualified and available for a slot.",
+    description:
+      "Technicians qualified and available for a slot. Required: serviceId (uuid), slotStart and slotEnd (ISO datetimes).",
     operation: "read",
     permission: ToolPermission.READ_SCHEDULING,
     inputSchema: getEligibleTechniciansInputSchema,
@@ -154,7 +156,8 @@ export const toolRegistry = {
   },
   validateBooking: {
     name: "validateBooking",
-    description: "Validate booking constraints without writing.",
+    description:
+      "Validate booking constraints without writing. Required: customerId, serviceId, technicianId, slotStart, slotEnd, quotedPriceCents, address, customerConfirmed (boolean).",
     operation: "read",
     permission: ToolPermission.READ_SCHEDULING,
     inputSchema: validateBookingInputSchema,

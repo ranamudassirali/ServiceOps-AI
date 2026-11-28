@@ -44,8 +44,7 @@ export const primaryNav: NavItem[] = [
     title: "Dispatch Board",
     href: "/dispatch",
     icon: CalendarDays,
-    description: "Technicians, slots, and assignments (planned)",
-    planned: true,
+    description: "Session appointments, technicians, and status filters",
   },
   {
     title: "Recovery Center",

@@ -36,6 +36,7 @@ export async function POST(request: Request) {
       customerFacingResponse: result.state.customerFacingResponse,
       clarificationQuestion: result.state.clarificationQuestion,
       proposal: result.state.proposal,
+      supervisor: result.state.supervisor,
       escalated: result.state.status === "escalated",
       simulated: result.state.executionMode === "mock",
     });

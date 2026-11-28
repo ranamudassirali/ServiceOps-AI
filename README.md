@@ -9,8 +9,8 @@ Agentic AI operations command center for US field service businesses (initial fo
 | Area | Phase 1 (this repo state) | Later phases |
 |------|---------------------------|--------------|
 | Next.js app shell & landing | **Implemented** | — |
-| Multi-agent workflows | **Phase 3** (booking preparation) | Phase 4 execution |
-| Supabase persistence | **Phase 2** (migrations + tools) | Apply Phase 3 migration |
+| Multi-agent workflows | **Phase 3** (booking preparation) | Phase 4 confirm & book |
+| Supabase persistence | **Phase 2** (migrations + tools) | Apply Phase 3 + **Phase 4** migration |
 | LiteLLM live calls | Mock default | Live via env + smoke test |
 
 ## Local development

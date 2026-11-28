@@ -37,7 +37,8 @@ If something is truly missing, set missingFields and a specific clarificationMes
 serviceCode MUST be an exact code from the session catalogue list provided in the user message. Never use UNVERIFIED or invented codes.
 Pick urgency and brief decisionSummary (<=200 chars). Use listServiceCatalog or getServiceDetails to verify a code when unsure.`,
     supervisor: `Texas Comfort Supervisor. ${COMPACT_JSON_RULES}
-decision: accept|reject|escalate. Keep findings <=5 entries with short codes/messages. Use validation tools when helpful.`,
+decision: accept|reject|escalate. Keep findings <=5 entries with short codes/messages.
+Before accept, call validateBooking with exact proposal UUIDs and ISO slotStart/slotEnd from the user message; set customerConfirmed false until customer confirms later.`,
   };
 
   return { role, model, maxOutputTokens, systemPrompt: prompts[role] };

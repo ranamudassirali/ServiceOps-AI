@@ -22,5 +22,31 @@ export function normalizeAgentToolInput(name: ToolName, parsed: unknown): unknow
     if (typeof obj.code === "string" && !obj.serviceCode) obj.serviceCode = obj.code;
   }
 
+  if (name === "getEligibleTechnicians" || name === "rankEligibleTechnicians" || name === "validateBooking") {
+    if (typeof obj.service_id === "string" && !obj.serviceId) obj.serviceId = obj.service_id;
+    if (typeof obj.technician_id === "string" && !obj.technicianId) obj.technicianId = obj.technician_id;
+    if (typeof obj.customer_id === "string" && !obj.customerId) obj.customerId = obj.customer_id;
+    if (typeof obj.slot_start === "string" && !obj.slotStart) obj.slotStart = obj.slot_start;
+    if (typeof obj.slot_end === "string" && !obj.slotEnd) obj.slotEnd = obj.slot_end;
+    if (typeof obj.quoted_price_cents === "number" && obj.quotedPriceCents === undefined) {
+      obj.quotedPriceCents = obj.quoted_price_cents;
+    }
+  }
+
+  if (name === "calculateServiceQuote") {
+    if (typeof obj.service_id === "string" && !obj.serviceId) obj.serviceId = obj.service_id;
+  }
+
+  if (name === "getAvailableSlots") {
+    if (typeof obj.service_id === "string" && !obj.serviceId) obj.serviceId = obj.service_id;
+    if (typeof obj.from_date === "string" && !obj.fromDate) obj.fromDate = obj.from_date;
+    if (typeof obj.to_date === "string" && !obj.toDate) obj.toDate = obj.to_date;
+  }
+
+  if (name === "validateBooking" && typeof obj.customerConfirmed !== "boolean") {
+    if (obj.customer_confirmed === true) obj.customerConfirmed = true;
+    if (obj.customer_confirmed === false) obj.customerConfirmed = false;
+  }
+
   return obj;
 }

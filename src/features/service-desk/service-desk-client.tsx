@@ -1,9 +1,25 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DEMO_EXAMPLE_REQUESTS } from "@/lib/workflows/demo-scenarios";
+
+type Proposal = {
+  customerId?: string;
+  customerName?: string;
+  serviceCode?: string;
+  serviceName?: string;
+  quotedPriceCents?: number;
+  technicianId?: string;
+  technicianName?: string;
+  slotStart?: string;
+  slotEnd?: string;
+  booked?: boolean;
+  awaitingCustomerConfirmation?: boolean;
+  appointmentId?: string;
+};
 
 type PrepareResponse = {
   runId: string;
@@ -12,16 +28,36 @@ type PrepareResponse = {
   simulated?: boolean;
   customerFacingResponse?: string;
   clarificationQuestion?: string;
-  proposal?: unknown;
+  proposal?: Proposal;
+  supervisor?: { decision?: string; summary?: string };
   escalated?: boolean;
 };
+
+type ConfirmResponse = {
+  ok: boolean;
+  status?: string;
+  appointmentId?: string;
+  message?: string;
+  code?: string;
+  requiresReconfirmation?: boolean;
+  replayed?: boolean;
+};
+
+const CHICAGO_TZ = "America/Chicago";
+
+function formatChicago(iso?: string): string {
+  if (!iso) return "TBD";
+  return new Date(iso).toLocaleString("en-US", { timeZone: CHICAGO_TZ });
+}
 
 export function ServiceDeskClient() {
   const [request, setRequest] = useState(DEMO_EXAMPLE_REQUESTS[0]!.text);
   const [sessionReady, setSessionReady] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [result, setResult] = useState<PrepareResponse | null>(null);
+  const [confirmResult, setConfirmResult] = useState<ConfirmResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [clarification, setClarification] = useState("");
 
@@ -44,6 +80,7 @@ export function ServiceDeskClient() {
     setLoading(true);
     setError(null);
     setResult(null);
+    setConfirmResult(null);
     try {
       const res = await fetch("/api/workflows/booking/prepare", {
         method: "POST",
@@ -82,6 +119,42 @@ export function ServiceDeskClient() {
       setLoading(false);
     }
   }, [runId, clarification]);
+
+  const confirmBooking = useCallback(
+    async (decline?: boolean) => {
+      if (!runId) return;
+      setConfirming(true);
+      setError(null);
+      try {
+        const key = `confirm-${runId}`;
+        const res = await fetch(`/api/workflows/${runId}/confirm`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customerConfirmed: !decline,
+            idempotencyKey: key,
+            decline: Boolean(decline),
+          }),
+        });
+        const data = (await res.json()) as ConfirmResponse;
+        setConfirmResult(data);
+        if (!res.ok) {
+          setError(data.message ?? "Confirmation failed");
+          return;
+        }
+        setResult((prev) => (prev ? { ...prev, status: data.status ?? "completed" } : prev));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Confirmation failed");
+      } finally {
+        setConfirming(false);
+      }
+    },
+    [runId],
+  );
+
+  const proposal = result?.proposal;
+  const awaitingConfirmation = result?.status === "awaiting_confirmation" && !confirmResult?.ok;
+  const booked = confirmResult?.ok || proposal?.booked;
 
   return (
     <div className="space-y-6">
@@ -149,20 +222,97 @@ export function ServiceDeskClient() {
         </div>
       )}
 
-      {result?.customerFacingResponse && (
-        <div className="rounded-md border border-primary/30 bg-primary/5 p-4 text-sm">
-          <p className="font-medium">Customer-facing response</p>
-          <p className="mt-2">{result.customerFacingResponse}</p>
-          {result.status === "awaiting_confirmation" && (
-            <p className="mt-2 text-muted-foreground">Status: proposal awaiting confirmation — not booked yet.</p>
+      {proposal && (
+        <div className="space-y-3 rounded-md border p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-medium">Service proposal</p>
+            {booked ? (
+              <Badge>Booked</Badge>
+            ) : (
+              <Badge variant="secondary">Not booked — awaiting your confirmation</Badge>
+            )}
+          </div>
+          <dl className="grid gap-1 sm:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">Customer</dt>
+              <dd>{proposal.customerName ?? proposal.customerId}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Service</dt>
+              <dd>
+                {proposal.serviceName ?? proposal.serviceCode} ({proposal.serviceCode})
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Price</dt>
+              <dd>${((proposal.quotedPriceCents ?? 0) / 100).toFixed(2)} USD</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Technician</dt>
+              <dd>{proposal.technicianName ?? proposal.technicianId}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-muted-foreground">Appointment ({CHICAGO_TZ})</dt>
+              <dd>{formatChicago(proposal.slotStart)}</dd>
+            </div>
+          </dl>
+          {result?.supervisor?.decision && (
+            <p className="text-xs text-muted-foreground">
+              Supervisor validation: <strong>{result.supervisor.decision}</strong>
+              {result.supervisor.summary ? ` — ${result.supervisor.summary}` : ""}
+            </p>
+          )}
+
+          {awaitingConfirmation && (
+            <div className="flex flex-wrap gap-2 pt-2">
+              <Button type="button" onClick={() => confirmBooking(false)} disabled={confirming}>
+                {confirming ? "Booking in progress…" : "Confirm & Book"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => confirmBooking(true)} disabled={confirming}>
+                Decline
+              </Button>
+            </div>
+          )}
+
+          {confirmResult?.ok && (
+            <div className="rounded-md border border-primary/30 bg-primary/5 p-3">
+              <p className="font-medium text-primary">Booking confirmed</p>
+              <p className="mt-1">{confirmResult.message}</p>
+              {confirmResult.appointmentId && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Appointment reference: <code>{confirmResult.appointmentId}</code>
+                </p>
+              )}
+            </div>
+          )}
+
+          {confirmResult && !confirmResult.ok && confirmResult.requiresReconfirmation && (
+            <p className="text-destructive">
+              {confirmResult.message} Run booking preparation again for a revised proposal.
+            </p>
           )}
         </div>
       )}
 
+      {result?.customerFacingResponse && (
+        <div className="rounded-md border border-primary/30 bg-primary/5 p-4 text-sm">
+          <p className="font-medium">Customer-facing response</p>
+          <p className="mt-2">{result.customerFacingResponse}</p>
+        </div>
+      )}
+
       {runId && (
-        <p className="text-xs text-muted-foreground">
-          Workflow run ID: <code>{runId}</code> — view Mission Control for evidence.
-        </p>
+        <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+          <span>
+            Workflow run ID: <code>{runId}</code>
+          </span>
+          <Link href="/mission-control" className="text-primary underline">
+            Mission Control
+          </Link>
+          <Link href="/dispatch" className="text-primary underline">
+            Dispatch Board
+          </Link>
+        </div>
       )}
     </div>
   );

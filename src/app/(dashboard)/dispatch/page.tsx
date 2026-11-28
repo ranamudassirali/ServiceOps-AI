@@ -1,10 +1,10 @@
-import { ComingSoonPanel } from "@/components/layout/coming-soon-panel";
+import { DispatchBoardClient } from "@/features/dispatch/dispatch-board-client";
 
 export default function DispatchPage() {
   return (
-    <ComingSoonPanel
-      title="Dispatch Board"
-      description="Technician calendars, territories, and assignment status will display here."
-    />
+    <div className="space-y-2">
+      <h1 className="text-2xl font-semibold tracking-tight">Dispatch Board</h1>
+      <DispatchBoardClient />
+    </div>
   );
 }

@@ -28,9 +28,19 @@
 - [x] Persisted `workflow_runs`, `agent_steps`, `tool_executions`
 - [x] Migration `20251127100003_phase3_workflow_statuses.sql`
 - [ ] Live LiteLLM smoke test (requires explicit approval)
-- [ ] Final appointment mutation (`createBooking`) — **Phase 4**
+- [x] Final appointment mutation via `confirm_workflow_booking` RPC — **Phase 4**
 
-## Phase 4 — Workflow B (Recovery)
+## Phase 4 — Transactional booking ✅ (current)
+
+- [x] SQL RPC `confirm_workflow_booking` (atomic appointment + notification + workflow complete)
+- [x] `POST /api/workflows/[runId]/confirm` (no LLM on confirm)
+- [x] Service Desk confirm / decline UI
+- [x] Dispatch Board (database-backed)
+- [x] Batched scheduling reads (`scheduling-snapshot`)
+- [x] Integration tests (RPC-gated when migration not applied)
+- [ ] Apply `20251127100004_phase4_transactional_booking.sql` to remote Supabase (manual)
+
+## Phase 5 — Workflow B (Recovery)
 
 - Impact analysis + Recovery agent + Approval Center
 - Schedule mutation tools + notification records

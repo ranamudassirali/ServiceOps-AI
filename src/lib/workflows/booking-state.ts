@@ -41,8 +41,18 @@ export type ServiceProposal = {
     state: string;
     postalCode: string;
   };
-  booked: false;
-  awaitingCustomerConfirmation: true;
+  booked: boolean;
+  awaitingCustomerConfirmation: boolean;
+  appointmentId?: string;
+};
+
+export type ConfirmedBooking = {
+  appointmentId: string;
+  serviceRequestId?: string;
+  approvalId?: string;
+  notificationId?: string;
+  confirmedAt: string;
+  idempotencyKey: string;
 };
 
 export type BookingWorkflowState = {
@@ -59,6 +69,7 @@ export type BookingWorkflowState = {
   safety?: SafetyClassification;
   missingInformation: string[];
   proposal?: ServiceProposal;
+  booking?: ConfirmedBooking;
   supervisor?: SupervisorOutput;
   supervisorHistory: SupervisorOutput[];
   replanAttempts: number;

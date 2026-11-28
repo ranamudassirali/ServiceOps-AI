@@ -11,6 +11,11 @@ import {
   slotWithinShift,
   technicianHasSkills,
 } from "@/lib/tools/logic/scheduling";
+import {
+  filterEligibleTechniciansFromSnapshot,
+  loadSchedulingSnapshot,
+  workloadScoresFromSnapshot,
+} from "@/lib/tools/scheduling-snapshot";
 import { quotesMatchApproved, calculateServiceQuotePure } from "@/lib/tools/logic/pricing";
 import { validateServiceAreaPure } from "@/lib/tools/logic/service-area";
 import type { ToolContext, ToolResult } from "@/lib/tools/context";
@@ -54,46 +59,15 @@ export async function getEligibleTechnicians(
     return { ok: false, errors: [{ code: "NOT_FOUND", message: "Service not found." }] };
   }
 
-  const { data: techs } = await ctx.client
-    .from("technicians")
-    .select("*")
-    .eq("demo_session_id", ctx.demoSessionId)
-    .eq("status", "active");
-  if (!techs?.length) return { ok: true, data: [] };
-
   const slotStart = new Date(parsed.data.slotStart);
   const slotEnd = new Date(parsed.data.slotEnd);
 
-  const eligible: TechnicianRow[] = [];
-  for (const tech of techs as TechnicianRow[]) {
-    const { data: skills } = await ctx.client
-      .from("technician_skills")
-      .select("*")
-      .eq("technician_id", tech.id);
-    if (!technicianHasSkills((skills ?? []) as TechnicianSkillRow[], service.required_skills)) {
-      continue;
-    }
-
-    const { data: shifts } = await ctx.client
-      .from("technician_shifts")
-      .select("*")
-      .eq("technician_id", tech.id);
-    if (!slotWithinShift(slotStart, slotEnd, (shifts ?? []) as TechnicianShiftRow[])) {
-      continue;
-    }
-
-    const { data: appts } = await ctx.client
-      .from("appointments")
-      .select("scheduled_start, scheduled_end, status")
-      .eq("technician_id", tech.id)
-      .eq("demo_session_id", ctx.demoSessionId);
-
-    if (hasSchedulingConflict(slotStart, slotEnd, (appts ?? []) as AppointmentRow[])) {
-      continue;
-    }
-
-    eligible.push(tech);
-  }
+  const snapshot = await loadSchedulingSnapshot(ctx);
+  const eligible = filterEligibleTechniciansFromSnapshot(snapshot, {
+    requiredSkills: service.required_skills,
+    slotStart,
+    slotEnd,
+  });
 
   return { ok: true, data: eligible };
 }
@@ -107,16 +81,8 @@ export async function rankEligibleTechnicians(
     return { ok: false, errors: [{ code: "INVALID_INPUT", message: parsed.error.message }] };
   }
 
-  const scores: Record<string, number> = {};
-  for (const id of parsed.data.technicianIds) {
-    const { count } = await ctx.client
-      .from("appointments")
-      .select("id", { count: "exact", head: true })
-      .eq("technician_id", id)
-      .eq("demo_session_id", ctx.demoSessionId)
-      .in("status", ["scheduled", "confirmed", "in_progress"]);
-    scores[id] = 100 - (count ?? 0) * 5;
-  }
+  const snapshot = await loadSchedulingSnapshot(ctx);
+  const scores = workloadScoresFromSnapshot(snapshot, parsed.data.technicianIds);
 
   return {
     ok: true,
@@ -156,20 +122,22 @@ export async function getAvailableSlots(
   const to = new Date(parsed.data.toDate);
   const durationMs = (service as ServiceRow).duration_minutes * 60_000;
   const slots: { start: string; end: string; technicianIds: string[] }[] = [];
+  const snapshot = await loadSchedulingSnapshot(ctx);
+  const requiredSkills = (service as ServiceRow).required_skills;
 
   for (let t = from.getTime(); t + durationMs <= to.getTime(); t += SLOT_STEP_MINUTES * 60_000) {
     const start = new Date(t);
     const end = new Date(t + durationMs);
-    const elig = await getEligibleTechnicians(ctx, {
-      serviceId: parsed.data.serviceId,
-      slotStart: start.toISOString(),
-      slotEnd: end.toISOString(),
+    const eligible = filterEligibleTechniciansFromSnapshot(snapshot, {
+      requiredSkills,
+      slotStart: start,
+      slotEnd: end,
     });
-    if (elig.ok && elig.data.length > 0) {
+    if (eligible.length > 0) {
       slots.push({
         start: start.toISOString(),
         end: end.toISOString(),
-        technicianIds: elig.data.map((x) => x.id),
+        technicianIds: eligible.map((x) => x.id),
       });
     }
   }
