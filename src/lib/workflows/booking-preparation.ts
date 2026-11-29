@@ -42,6 +42,7 @@ import {
   stripExecutionLeaseFromBookingState,
   updateWorkflowRun,
 } from "@/lib/workflows/persistence";
+import { validatePortalProposalCustomer } from "@/lib/customer/portal-proposal-guard";
 import { reconcileIntakeOutput } from "@/lib/workflows/intake-reconcile";
 import {
   applyCatalogueToTriage,
@@ -67,6 +68,7 @@ export async function runBookingPreparationWorkflow(
   client: DatabaseClient,
   scope: { demoSessionId: string; sessionToken: string },
   input: z.infer<typeof startBookingInputSchema>,
+  options?: { portalCustomerId?: string; bookingChannel?: "customer_portal" | "operations" },
 ): Promise<StartBookingResult> {
   const active = await findActiveWorkflowRun(client, scope.demoSessionId);
   if (active) {
@@ -86,6 +88,8 @@ export async function runBookingPreparationWorkflow(
     scenarioId,
     executionMode,
     referenceDateIso,
+    portalCustomerId: options?.portalCustomerId,
+    bookingChannel: options?.bookingChannel,
   });
 
   const runId = await insertWorkflowRun(client, scope.demoSessionId, state, input.idempotencyKey);
@@ -501,6 +505,35 @@ function assertRequestBudgetRoom(budget: BookingWorkflowState["budget"]): boolea
   return budget.requestCount < WORKFLOW_LLM_LIMITS.maxRequestsPerWorkflow - 1;
 }
 
+async function failPortalCustomerMismatch(
+  client: DatabaseClient,
+  demoSessionId: string,
+  runId: string,
+  state: BookingWorkflowState,
+  message: string,
+): Promise<StartBookingResult> {
+  state.status = "failed";
+  state.customerFacingResponse = message;
+  state.errors.push({
+    code: "PORTAL_CUSTOMER_MISMATCH",
+    message,
+    at: new Date().toISOString(),
+  });
+  await updateWorkflowRun(client, runId, demoSessionId, state, "failed", "leased");
+  return { runId, status: state.status, state };
+}
+
+async function guardPortalProposalOrFail(
+  client: DatabaseClient,
+  demoSessionId: string,
+  runId: string,
+  state: BookingWorkflowState,
+): Promise<StartBookingResult | null> {
+  const guard = validatePortalProposalCustomer(state);
+  if (guard.ok) return null;
+  return failPortalCustomerMismatch(client, demoSessionId, runId, state, guard.message);
+}
+
 async function completeBookingFromProposal(
   client: DatabaseClient,
   scope: { demoSessionId: string; sessionToken: string },
@@ -640,6 +673,10 @@ async function completeBookingFromProposal(
         accepted = true;
         state.status = "awaiting_confirmation";
         state.customerFacingResponse = buildCustomerProposalMessage(state);
+        {
+          const failed = await guardPortalProposalOrFail(client, scope.demoSessionId, runId, state);
+          if (failed) return failed;
+        }
         break;
       }
     }
@@ -691,6 +728,8 @@ async function completeBookingFromProposal(
   }
 
   state.status = "awaiting_confirmation";
+  const failedGuard = await guardPortalProposalOrFail(client, scope.demoSessionId, runId, state);
+  if (failedGuard) return failedGuard;
   await updateWorkflowRun(client, runId, scope.demoSessionId, state, "awaiting_confirmation", "leased");
   return { runId, status: state.status, state };
 }

@@ -3,6 +3,7 @@ import { apiError, mapThrownError } from "@/lib/http/api-error";
 import { readMutationJsonBody } from "@/lib/http/mutation-request";
 import { withMutationRoute, assertApiRateLimit } from "@/lib/http/handle-mutation-route";
 import { API_RATE_LIMITS } from "@/lib/security/api-rate-limit";
+import { jsonFromBookingWorkflowResult } from "@/lib/http/booking-workflow-response";
 import {
   runBookingPreparationWorkflow,
   startBookingInputSchema,
@@ -10,6 +11,7 @@ import {
 import { AgentParseError } from "@/lib/llm/parse-diagnostics";
 import { SecurityControlError } from "@/lib/security/security-rpc";
 
+/** Operations Console booking preparation — ignores customer portal demo identity cookie. */
 export async function POST(request: Request) {
   return withMutationRoute(request, async ({ scope, client }) => {
     await assertApiRateLimit(
@@ -31,18 +33,10 @@ export async function POST(request: Request) {
     }
 
     try {
-      const result = await runBookingPreparationWorkflow(client, scope, parsed.data);
-      return NextResponse.json({
-        runId: result.runId,
-        status: result.status,
-        executionMode: result.state.executionMode,
-        customerFacingResponse: result.state.customerFacingResponse,
-        clarificationQuestion: result.state.clarificationQuestion,
-        proposal: result.state.proposal,
-        supervisor: result.state.supervisor,
-        escalated: result.state.status === "escalated",
-        simulated: result.state.executionMode === "mock",
+      const result = await runBookingPreparationWorkflow(client, scope, parsed.data, {
+        bookingChannel: "operations",
       });
+      return NextResponse.json(jsonFromBookingWorkflowResult(result, true));
     } catch (err) {
       if (err instanceof AgentParseError) {
         return apiError(422, "AGENT_PARSE_FAILED", err.userMessage, {

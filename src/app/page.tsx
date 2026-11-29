@@ -21,11 +21,14 @@ export default function HomePage() {
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 lg:px-6">
           <p className="text-sm font-semibold tracking-tight text-foreground">ServiceOps AI</p>
           <nav className="flex items-center gap-3 text-sm">
+            <Link href="/customer" className="text-muted-foreground hover:text-foreground">
+              Book a service
+            </Link>
             <Link href="/how-it-works" className="text-muted-foreground hover:text-foreground">
               See how it works
             </Link>
             <Link href="/overview" className={cn(buttonVariants({ size: "sm" }))}>
-              Launch interactive demo
+              Operations Console
               <ArrowRight className="size-4" data-icon="inline-end" />
             </Link>
           </nav>
@@ -108,10 +111,13 @@ export default function HomePage() {
 function HeroCtas() {
   return (
     <div className="mt-8 flex flex-wrap gap-3">
-      <Link href="/overview" className={cn(buttonVariants())}>
-        Launch interactive demo
+      <Link href="/customer" className={cn(buttonVariants())}>
+        Book a service
       </Link>
-      <Link href="/how-it-works" className={cn(buttonVariants({ variant: "outline" }))}>
+      <Link href="/overview" className={cn(buttonVariants({ variant: "outline" }))}>
+        Operations Console
+      </Link>
+      <Link href="/how-it-works" className={cn(buttonVariants({ variant: "ghost" }))}>
         See how it works
       </Link>
     </div>

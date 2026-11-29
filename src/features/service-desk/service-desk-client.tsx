@@ -1,9 +1,15 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  canRunBookingPreparation,
+  deriveBookingUiPhase,
+  isBookingFormLocked,
+} from "@/lib/booking-ui/lifecycle";
 import { DEMO_EXAMPLE_REQUESTS } from "@/lib/workflows/demo-scenarios";
 
 type Proposal = {
@@ -31,6 +37,8 @@ type PrepareResponse = {
   proposal?: Proposal;
   supervisor?: { decision?: string; summary?: string };
   escalated?: boolean;
+  message?: string;
+  code?: string;
 };
 
 type ConfirmResponse = {
@@ -53,6 +61,7 @@ function formatChicago(iso?: string): string {
 export function ServiceDeskClient() {
   const [request, setRequest] = useState(DEMO_EXAMPLE_REQUESTS[0]!.text);
   const [sessionReady, setSessionReady] = useState(false);
+  const [booting, setBooting] = useState(true);
   const [runId, setRunId] = useState<string | null>(null);
   const [result, setResult] = useState<PrepareResponse | null>(null);
   const [confirmResult, setConfirmResult] = useState<ConfirmResponse | null>(null);
@@ -60,23 +69,68 @@ export function ServiceDeskClient() {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [clarification, setClarification] = useState("");
+  const prepareInFlight = useRef(false);
+
+  const phase = deriveBookingUiPhase(
+    result ? { status: result.status, escalated: result.escalated } : null,
+    confirmResult,
+    loading,
+  );
+  const formLocked = isBookingFormLocked(phase);
+  const showIntake = phase === "idle" || phase === "declined" || phase === "failed";
+
+  const restoreOperationsWorkflow = useCallback(async () => {
+    const res = await fetch("/api/workflows/booking/active");
+    if (!res.ok) return;
+    const payload = (await res.json()) as { workflow: PrepareResponse & { workflowStatus?: string } | null };
+    if (!payload.workflow) return;
+
+    const w = payload.workflow;
+    setRunId(w.runId);
+    setResult({
+      ...w,
+      status: w.workflowStatus ?? w.status,
+    });
+    if (w.status === "completed" || w.proposal?.booked) {
+      setConfirmResult({
+        ok: true,
+        status: "completed",
+        appointmentId: w.proposal?.appointmentId,
+        message: "Booking already completed.",
+      });
+    }
+  }, []);
 
   const initSession = useCallback(async () => {
-    setLoading(true);
+    setBooting(true);
     setError(null);
     try {
       const res = await fetch("/api/demo/session", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message ?? "Session init failed");
       setSessionReady(true);
+      await restoreOperationsWorkflow();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Session init failed");
     } finally {
-      setLoading(false);
+      setBooting(false);
     }
-  }, []);
+  }, [restoreOperationsWorkflow]);
+
+  useEffect(() => {
+    let stale = false;
+    queueMicrotask(() => {
+      if (!stale) void initSession();
+    });
+    return () => {
+      stale = true;
+    };
+  }, [initSession]);
 
   const runWorkflow = useCallback(async () => {
+    if (!canRunBookingPreparation(phase, sessionReady, Boolean(request.trim()))) return;
+    if (prepareInFlight.current) return;
+    prepareInFlight.current = true;
     setLoading(true);
     setError(null);
     setResult(null);
@@ -88,18 +142,24 @@ export function ServiceDeskClient() {
         body: JSON.stringify({ customerRequest: request }),
       });
       const data = (await res.json()) as PrepareResponse & { message?: string; error?: string };
-      if (!res.ok) throw new Error(data.message ?? data.error ?? "Workflow failed");
+      if (!res.ok) {
+        if (data.code === "ACTIVE_WORKFLOW_EXISTS") {
+          throw new Error(data.message ?? "An active workflow already exists for this demo session.");
+        }
+        throw new Error(data.message ?? data.error ?? "Workflow failed");
+      }
       setResult(data);
       setRunId(data.runId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Workflow failed");
     } finally {
       setLoading(false);
+      prepareInFlight.current = false;
     }
-  }, [request]);
+  }, [phase, request, sessionReady]);
 
   const submitClarification = useCallback(async () => {
-    if (!runId || !clarification.trim()) return;
+    if (!runId || !clarification.trim() || loading || phase !== "awaiting_clarification") return;
     setLoading(true);
     setError(null);
     try {
@@ -118,11 +178,11 @@ export function ServiceDeskClient() {
     } finally {
       setLoading(false);
     }
-  }, [runId, clarification]);
+  }, [runId, clarification, loading, phase]);
 
   const confirmBooking = useCallback(
     async (decline?: boolean) => {
-      if (!runId) return;
+      if (!runId || confirming || phase !== "awaiting_confirmation") return;
       setConfirming(true);
       setError(null);
       try {
@@ -142,27 +202,48 @@ export function ServiceDeskClient() {
           setError(data.message ?? "Confirmation failed");
           return;
         }
-        setResult((prev) => (prev ? { ...prev, status: data.status ?? "completed" } : prev));
+        setResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: decline ? "cancelled" : data.status ?? "completed",
+              }
+            : prev,
+        );
       } catch (e) {
         setError(e instanceof Error ? e.message : "Confirmation failed");
       } finally {
         setConfirming(false);
       }
     },
-    [runId],
+    [runId, confirming, phase],
   );
 
+  const startNewBooking = useCallback(() => {
+    setResult(null);
+    setConfirmResult(null);
+    setRunId(null);
+    setClarification("");
+    setError(null);
+  }, []);
+
   const proposal = result?.proposal;
-  const awaitingConfirmation = result?.status === "awaiting_confirmation" && !confirmResult?.ok;
-  const booked = confirmResult?.ok || proposal?.booked;
+  const awaitingConfirmation = phase === "awaiting_confirmation";
+  const booked = phase === "completed";
+
+  const runDisabled = !canRunBookingPreparation(phase, sessionReady, Boolean(request.trim())) || loading;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" onClick={initSession} disabled={loading}>
-          Initialize demo session
-        </Button>
-        {sessionReady && <Badge variant="outline">Session ready</Badge>}
+        {booting ? (
+          <span className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+            Initializing demo session…
+          </span>
+        ) : (
+          <Badge variant="outline">Session ready</Badge>
+        )}
         {result && (
           <Badge variant={result.simulated ? "secondary" : "default"}>
             {result.simulated ? "Mock execution" : "Live execution"}
@@ -170,35 +251,41 @@ export function ServiceDeskClient() {
         )}
       </div>
 
-      <div className="space-y-2">
-        <label className="text-sm font-medium" htmlFor="customer-request">
-          Customer request
-        </label>
-        <textarea
-          id="customer-request"
-          className="min-h-32 w-full rounded-md border border-border bg-background p-3 text-sm"
-          value={request}
-          onChange={(e) => setRequest(e.target.value)}
-        />
-      </div>
+      {showIntake && (
+        <>
+          <div className="space-y-2">
+            <label className="text-sm font-medium" htmlFor="customer-request">
+              Customer request
+            </label>
+            <textarea
+              id="customer-request"
+              className="min-h-32 w-full rounded-md border border-border bg-background p-3 text-sm disabled:opacity-60"
+              value={request}
+              onChange={(e) => setRequest(e.target.value)}
+              disabled={formLocked || booting}
+            />
+          </div>
 
-      <div className="flex flex-wrap gap-2">
-        {DEMO_EXAMPLE_REQUESTS.map((ex) => (
-          <Button
-            key={ex.id}
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => setRequest(ex.text)}
-          >
-            {ex.label}
+          <div className="flex flex-wrap gap-2">
+            {DEMO_EXAMPLE_REQUESTS.map((ex) => (
+              <Button
+                key={ex.id}
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={formLocked || booting}
+                onClick={() => setRequest(ex.text)}
+              >
+                {ex.label}
+              </Button>
+            ))}
+          </div>
+
+          <Button type="button" onClick={() => void runWorkflow()} disabled={runDisabled}>
+            {loading ? "Running workflow…" : "Run booking preparation"}
           </Button>
-        ))}
-      </div>
-
-      <Button type="button" onClick={runWorkflow} disabled={loading || !sessionReady}>
-        {loading ? "Running workflow…" : "Run booking preparation"}
-      </Button>
+        </>
+      )}
 
       {error && (
         <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
@@ -206,31 +293,27 @@ export function ServiceDeskClient() {
         </p>
       )}
 
-      {result?.status === "awaiting_clarification" && (
+      {phase === "awaiting_clarification" && (
         <div className="space-y-2 rounded-md border p-4">
           <p className="text-sm font-medium">Clarification required</p>
-          <p className="text-sm text-muted-foreground">{result.clarificationQuestion}</p>
+          <p className="text-sm text-muted-foreground">{result?.clarificationQuestion}</p>
           <textarea
             className="min-h-20 w-full rounded-md border p-2 text-sm"
             value={clarification}
             onChange={(e) => setClarification(e.target.value)}
             placeholder="Provide missing details"
           />
-          <Button type="button" size="sm" onClick={submitClarification} disabled={loading}>
+          <Button type="button" size="sm" onClick={() => void submitClarification()} disabled={loading}>
             Submit clarification
           </Button>
         </div>
       )}
 
-      {proposal && (
+      {awaitingConfirmation && proposal && (
         <div className="space-y-3 rounded-md border p-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-medium">Service proposal</p>
-            {booked ? (
-              <Badge>Booked</Badge>
-            ) : (
-              <Badge variant="secondary">Not booked — awaiting your confirmation</Badge>
-            )}
+            <Badge variant="secondary">Awaiting confirmation</Badge>
           </div>
           <dl className="grid gap-1 sm:grid-cols-2">
             <div>
@@ -263,42 +346,70 @@ export function ServiceDeskClient() {
             </p>
           )}
 
-          {awaitingConfirmation && (
-            <div className="flex flex-wrap gap-2 pt-2">
-              <Button type="button" onClick={() => confirmBooking(false)} disabled={confirming}>
-                {confirming ? "Booking in progress…" : "Confirm & Book"}
-              </Button>
-              <Button type="button" variant="outline" onClick={() => confirmBooking(true)} disabled={confirming}>
-                Decline
-              </Button>
-            </div>
-          )}
-
-          {confirmResult?.ok && (
-            <div className="rounded-md border border-primary/30 bg-primary/5 p-3">
-              <p className="font-medium text-primary">Booking confirmed</p>
-              <p className="mt-1">{confirmResult.message}</p>
-              {confirmResult.appointmentId && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Appointment reference: <code>{confirmResult.appointmentId}</code>
-                </p>
-              )}
-            </div>
-          )}
-
-          {confirmResult && !confirmResult.ok && confirmResult.requiresReconfirmation && (
-            <p className="text-destructive">
-              {confirmResult.message} Run booking preparation again for a revised proposal.
-            </p>
-          )}
+          <div className="flex flex-wrap gap-2 pt-2">
+            <Button type="button" onClick={() => void confirmBooking(false)} disabled={confirming}>
+              {confirming ? "Booking in progress…" : "Confirm & Book"}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => void confirmBooking(true)} disabled={confirming}>
+              Decline
+            </Button>
+          </div>
         </div>
       )}
 
-      {result?.customerFacingResponse && (
+      {booked && proposal && (
+        <div className="space-y-3 rounded-md border border-primary/30 bg-primary/5 p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-medium text-primary">Booking confirmed</p>
+            <Badge>Booked</Badge>
+          </div>
+          <p>{confirmResult?.message}</p>
+          {confirmResult?.appointmentId && (
+            <p className="text-xs text-muted-foreground">
+              Appointment reference: <code>{confirmResult.appointmentId}</code>
+            </p>
+          )}
+          <dl className="grid gap-1 sm:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">Customer</dt>
+              <dd>{proposal.customerName ?? proposal.customerId}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Service</dt>
+              <dd>{proposal.serviceName ?? proposal.serviceCode}</dd>
+            </div>
+          </dl>
+          {result?.supervisor?.decision && (
+            <p className="text-xs text-muted-foreground">
+              Supervisor validation: <strong>{result.supervisor.decision}</strong>
+            </p>
+          )}
+          <Button type="button" variant="outline" onClick={startNewBooking}>
+            New booking request
+          </Button>
+        </div>
+      )}
+
+      {phase === "declined" && (
+        <div className="rounded-md border p-4 text-sm">
+          <p className="text-muted-foreground">Proposal declined — no appointment created.</p>
+          <Button type="button" className="mt-3" variant="outline" onClick={startNewBooking}>
+            New booking request
+          </Button>
+        </div>
+      )}
+
+      {result?.customerFacingResponse && phase !== "completed" && (
         <div className="rounded-md border border-primary/30 bg-primary/5 p-4 text-sm">
           <p className="font-medium">Customer-facing response</p>
           <p className="mt-2">{result.customerFacingResponse}</p>
         </div>
+      )}
+
+      {confirmResult && !confirmResult.ok && confirmResult.requiresReconfirmation && (
+        <p className="text-destructive">
+          {confirmResult.message} Start a new booking request for a revised proposal.
+        </p>
       )}
 
       {runId && (

@@ -4,6 +4,7 @@ import { mapThrownError, apiError } from "@/lib/http/api-error";
 import { readMutationJsonBody, parseStrictUuidParam } from "@/lib/http/mutation-request";
 import { withMutationRoute, assertApiRateLimit } from "@/lib/http/handle-mutation-route";
 import { API_RATE_LIMITS } from "@/lib/security/api-rate-limit";
+import { jsonFromBookingWorkflowResult } from "@/lib/http/booking-workflow-response";
 import { continueBookingAfterClarification } from "@/lib/workflows/booking-preparation";
 import { AgentParseError } from "@/lib/llm/parse-diagnostics";
 
@@ -13,6 +14,7 @@ const continueSchema = z.object({
 
 type Params = { params: Promise<{ runId: string }> };
 
+/** Operations Console workflow continuation — full operator payload. */
 export async function POST(request: Request, { params }: Params) {
   const { runId: runIdParam } = await params;
 
@@ -45,12 +47,7 @@ export async function POST(request: Request, { params }: Params) {
         runId,
         parsed.data.clarificationResponse,
       );
-      return NextResponse.json({
-        runId: result.runId,
-        status: result.status,
-        customerFacingResponse: result.state.customerFacingResponse,
-        simulated: result.state.executionMode === "mock",
-      });
+      return NextResponse.json(jsonFromBookingWorkflowResult(result, true));
     } catch (err) {
       if (err instanceof AgentParseError) {
         return apiError(422, "AGENT_PARSE_FAILED", err.userMessage, { category: err.diagnostics.category });

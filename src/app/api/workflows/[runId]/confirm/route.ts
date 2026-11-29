@@ -7,6 +7,7 @@ import { runBookingConfirmation } from "@/lib/workflows/booking-confirmation";
 
 type Params = { params: Promise<{ runId: string }> };
 
+/** Operations Console booking confirmation — no customer portal ownership gate. */
 export async function POST(request: Request, { params }: Params) {
   const { runId: runIdParam } = await params;
 
