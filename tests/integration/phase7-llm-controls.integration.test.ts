@@ -3,6 +3,11 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { requireServiceSupabase } from "@/lib/db/client";
 import { assertApiRateLimit } from "@/lib/security/api-rate-limit";
+import {
+  phase7SecurityMigrationsReady,
+  resetIntegrationTestLedger,
+  withIntegrationBudgetKey,
+} from "../helpers/phase7-isolated-db";
 
 const configured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -30,19 +35,28 @@ describe.skipIf(!configured)("Phase 7 LLM controls (integration)", () => {
   it("rejects budget authorization when ledger live switch is off", async (ctx) => {
     if (!(await phase7Deployed(client()))) ctx.skip();
     const c = client();
+    const ledgerReady = await phase7SecurityMigrationsReady(c);
+    if (!ledgerReady) {
+      ctx.skip();
+    }
+    await resetIntegrationTestLedger(c);
+
     const requestId = randomUUID();
-    const { data, error } = await c.rpc("authorize_llm_provider_request", {
-      p_request_id: requestId,
-      p_model_id: "claude-haiku",
-      p_reserved_micro_usd: 1000,
-      p_demo_session_id: null,
-      p_workflow_run_id: null,
-      p_agent_role: "integration_probe",
-      p_idempotency_scope: `probe:${requestId}`,
-      p_global_rpm_limit: 50,
-      p_max_concurrent: 3,
-      p_lease_seconds: 30,
-    });
+    const { data, error } = await c.rpc(
+      "authorize_llm_provider_request",
+      withIntegrationBudgetKey({
+        p_request_id: requestId,
+        p_model_id: "claude-haiku",
+        p_reserved_micro_usd: 1000,
+        p_demo_session_id: null,
+        p_workflow_run_id: null,
+        p_agent_role: "integration_probe",
+        p_idempotency_scope: `probe-live-disabled:${requestId}`,
+        p_global_rpm_limit: 50,
+        p_max_concurrent: 3,
+        p_lease_seconds: 30,
+      }),
+    );
     expect(error).toBeNull();
     const payload = (typeof data === "string" ? JSON.parse(data) : data) as { ok: boolean; code: string };
     expect(payload.ok).toBe(false);

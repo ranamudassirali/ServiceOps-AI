@@ -85,6 +85,9 @@ export type BookingWorkflowState = {
     parseDiagnostics?: import("@/lib/llm/parse-diagnostics").LlmParseDiagnostics;
   }>;
   referenceDateIso: string;
+  /** Set when the customer self-service portal starts the workflow (demo identity cookie). */
+  portalCustomerId?: string;
+  bookingChannel?: "customer_portal" | "operations";
   executionLease?: {
     ownerToken: string;
     fencingGeneration: number;
@@ -98,11 +101,15 @@ export function createInitialBookingState(params: {
   scenarioId: DemoScenarioId;
   executionMode: LlmExecutionMode;
   referenceDateIso: string;
+  portalCustomerId?: string;
+  bookingChannel?: "customer_portal" | "operations";
 }): BookingWorkflowState {
   return {
     runId: params.runId,
     demoSessionId: params.demoSessionId,
     customerRequest: params.customerRequest,
+    portalCustomerId: params.portalCustomerId,
+    bookingChannel: params.bookingChannel ?? "operations",
     scenarioId: params.scenarioId,
     executionMode: params.executionMode,
     stage: "safety_precheck",
