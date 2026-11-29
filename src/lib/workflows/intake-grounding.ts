@@ -44,6 +44,22 @@ export async function applyIntakeGrounding(params: {
     if (res.ok && res.data) customer = res.data;
   }
 
+  if (
+    params.bookingChannel === "customer_portal" &&
+    params.portalCustomerId &&
+    customer
+  ) {
+    const groundedEmail = resolveGroundedCustomerEmail(grounding);
+    if (groundedEmail && groundedEmail.toLowerCase() !== customer.email.toLowerCase()) {
+      return {
+        ok: false,
+        intake: params.intake,
+        clarificationMessage:
+          "The request could not be matched to your selected demo profile. Please verify the customer details or switch profiles.",
+      };
+    }
+  }
+
   if (!customer) {
     const email = resolveGroundedCustomerEmail(grounding);
     if (email) {

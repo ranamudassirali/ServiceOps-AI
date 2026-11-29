@@ -3,11 +3,8 @@ import type { BookingWorkflowState } from "@/lib/workflows/booking-state";
 import type { DuplicateBookingCheck } from "@/lib/workflows/duplicate-booking";
 import { logAgentStep, updateWorkflowRun } from "@/lib/workflows/persistence";
 
-export function buildDuplicateCustomerMessage(dup: DuplicateBookingCheck): string {
-  return (
-    dup.message ??
-    "An active appointment for this service, customer, and location overlaps this time window."
-  );
+export function buildDuplicateCustomerMessage(dup: Extract<DuplicateBookingCheck, { status: "duplicate" }>): string {
+  return dup.message;
 }
 
 export async function terminateBookingBusinessError(params: {

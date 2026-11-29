@@ -4,26 +4,34 @@ import type { AddressJson, AppointmentRow } from "@/types/database";
 
 const ACTIVE_STATUSES: AppointmentRow["status"][] = ["scheduled", "confirmed", "in_progress", "rescheduled"];
 
-export type DuplicateBookingCheck = {
-  duplicate: boolean;
-  message?: string;
-  existingAppointmentId?: string;
-  existingScheduledStart?: string;
-  existingScheduledEnd?: string;
-};
+export const DUPLICATE_VALIDATION_UNAVAILABLE_CODE = "DUPLICATE_VALIDATION_UNAVAILABLE" as const;
 
-function rangesOverlap(
-  aStart: string,
-  aEnd: string,
-  bStart: string,
-  bEnd: string,
-): boolean {
+export type DuplicateBookingCheck =
+  | { status: "clear" }
+  | {
+      status: "duplicate";
+      message: string;
+      existingAppointmentId: string;
+      existingScheduledStart: string;
+      existingScheduledEnd: string;
+    }
+  | {
+      status: "unavailable";
+      code: typeof DUPLICATE_VALIDATION_UNAVAILABLE_CODE;
+      message: string;
+      retryable: true;
+    };
+
+function rangesOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
   const a0 = new Date(aStart).getTime();
   const a1 = new Date(aEnd).getTime();
   const b0 = new Date(bStart).getTime();
   const b1 = new Date(bEnd).getTime();
   return a0 < b1 && b0 < a1;
 }
+
+const DUPLICATE_LOOKUP_UNAVAILABLE_MESSAGE =
+  "We could not verify whether an overlapping appointment already exists. Please try again in a moment.";
 
 export async function findDuplicateCustomerServiceBooking(
   ctx: ToolContext,
@@ -47,7 +55,12 @@ export async function findDuplicateCustomerServiceBooking(
     .in("status", ACTIVE_STATUSES);
 
   if (error) {
-    return { duplicate: false, message: undefined };
+    return {
+      status: "unavailable",
+      code: DUPLICATE_VALIDATION_UNAVAILABLE_CODE,
+      message: DUPLICATE_LOOKUP_UNAVAILABLE_MESSAGE,
+      retryable: true,
+    };
   }
 
   for (const row of data ?? []) {
@@ -72,13 +85,13 @@ export async function findDuplicateCustomerServiceBooking(
     });
     const label = serviceName ? `${serviceName}` : "this service";
     return {
-      duplicate: true,
-      existingAppointmentId: row.id,
+      status: "duplicate",
+      existingAppointmentId: row.id as string,
       existingScheduledStart: row.scheduled_start as string,
       existingScheduledEnd: row.scheduled_end as string,
       message: `You already have ${label} scheduled at this address around ${startLabel} (America/Chicago). Pick a different time or view your existing appointment.`,
     };
   }
 
-  return { duplicate: false };
+  return { status: "clear" };
 }

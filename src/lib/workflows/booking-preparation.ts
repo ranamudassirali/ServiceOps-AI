@@ -46,7 +46,10 @@ import { validatePortalProposalCustomer } from "@/lib/customer/portal-proposal-g
 import { reconcileIntakeOutput } from "@/lib/workflows/intake-reconcile";
 import { applyIntakeGrounding } from "@/lib/workflows/intake-grounding";
 import { validateProposalAgainstGrounding } from "@/lib/workflows/proposal-consistency";
-import { findDuplicateCustomerServiceBooking } from "@/lib/workflows/duplicate-booking";
+import {
+  DUPLICATE_VALIDATION_UNAVAILABLE_CODE,
+  findDuplicateCustomerServiceBooking,
+} from "@/lib/workflows/duplicate-booking";
 import {
   buildDuplicateCustomerMessage,
   logDeterministicValidationRejection,
@@ -610,7 +613,18 @@ async function failOnDuplicateCustomerAppointment(
     slotStart: state.proposal.slotStart,
     slotEnd: state.proposal.slotEnd,
   });
-  if (!dup.duplicate) return null;
+  if (dup.status === "clear") return null;
+  if (dup.status === "unavailable") {
+    return terminateBookingBusinessError({
+      client,
+      demoSessionId,
+      runId,
+      state,
+      stepOrder,
+      code: DUPLICATE_VALIDATION_UNAVAILABLE_CODE,
+      customerMessage: dup.message,
+    });
+  }
   return terminateBookingBusinessError({
     client,
     demoSessionId,
