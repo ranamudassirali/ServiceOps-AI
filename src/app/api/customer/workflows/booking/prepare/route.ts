@@ -10,6 +10,11 @@ import {
   runBookingPreparationWorkflow,
   startBookingInputSchema,
 } from "@/lib/workflows/booking-preparation";
+import {
+  loadCompactServiceCatalogWithAudit,
+  resolveServiceCodeAgainstCatalog,
+} from "@/lib/workflows/service-catalog";
+import type { ToolContext } from "@/lib/tools/context";
 import { AgentParseError } from "@/lib/llm/parse-diagnostics";
 import { SecurityControlError } from "@/lib/security/security-rpc";
 
@@ -44,15 +49,31 @@ export async function POST(request: Request) {
       return apiError(400, "INVALID_INPUT", parsed.error.message);
     }
 
+    let structuredServiceCode: string | undefined;
+    if (parsed.data.serviceCode) {
+      const toolCtx: ToolContext = {
+        client,
+        demoSessionId: scope.demoSessionId,
+        sessionToken: scope.sessionToken,
+      };
+      const { entries } = await loadCompactServiceCatalogWithAudit(toolCtx, "portal_service_hint");
+      const resolved = resolveServiceCodeAgainstCatalog(parsed.data.serviceCode, entries);
+      if (!resolved.ok) {
+        return apiError(400, "INVALID_SERVICE", "Service code is not in the current demo catalogue.");
+      }
+      structuredServiceCode = resolved.code;
+    }
+
     const workflowInput = {
-      ...parsed.data,
       customerRequest: augmentCustomerRequestWithDemoProfile(portalCustomer, parsed.data.customerRequest),
+      idempotencyKey: parsed.data.idempotencyKey,
     };
 
     try {
       const result = await runBookingPreparationWorkflow(client, scope, workflowInput, {
         portalCustomerId: portalCustomer.id,
         bookingChannel: "customer_portal",
+        structuredServiceCode,
       });
       return NextResponse.json(jsonFromBookingWorkflowResult(result, false));
     } catch (err) {

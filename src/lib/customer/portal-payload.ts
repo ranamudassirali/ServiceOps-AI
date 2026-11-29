@@ -9,6 +9,7 @@ export type CustomerPortalProposal = Pick<
   | "technicianName"
   | "slotStart"
   | "slotEnd"
+  | "address"
   | "booked"
   | "awaitingCustomerConfirmation"
   | "appointmentId"
@@ -48,6 +49,7 @@ export function buildCustomerPortalWorkflowPayload(run: WorkflowRunRecord): Cust
       technicianName: proposal.technicianName,
       slotStart: proposal.slotStart,
       slotEnd: proposal.slotEnd,
+      address: proposal.address,
       booked: proposal.booked,
       awaitingCustomerConfirmation: proposal.awaitingCustomerConfirmation,
       appointmentId: proposal.appointmentId,

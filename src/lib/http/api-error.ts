@@ -12,7 +12,12 @@ export function apiError(
   code: string,
   message: string,
   extra?: Record<string, unknown>,
+  responseHeaders?: Record<string, string>,
 ): NextResponse {
+  const headers: Record<string, string> = {
+    "Cache-Control": "no-store",
+    ...responseHeaders,
+  };
   return NextResponse.json(
     {
       error: code,
@@ -22,9 +27,7 @@ export function apiError(
     },
     {
       status,
-      headers: {
-        "Cache-Control": "no-store",
-      },
+      headers,
     },
   );
 }
@@ -38,12 +41,24 @@ export function mapThrownError(err: unknown): NextResponse {
   const message = err instanceof Error ? err.message : "Unexpected error";
   if (err instanceof SecurityControlError) {
     const status =
-      err.code === "SECURITY_RPC_UNAVAILABLE"
-        ? 503
-        : err.code === "WORKFLOW_LEASE_BUSY"
-          ? 409
-          : 500;
-    return apiError(status, err.code, err.message, { retryAfterSeconds: err.retryAfterSeconds });
+      err.code === "RATE_LIMITED"
+        ? 429
+        : err.code === "SECURITY_RPC_UNAVAILABLE"
+          ? 503
+          : err.code === "WORKFLOW_LEASE_BUSY"
+            ? 409
+            : 500;
+    const retryHeaders =
+      err.code === "RATE_LIMITED" && err.retryAfterSeconds
+        ? { "Retry-After": String(err.retryAfterSeconds) }
+        : undefined;
+    return apiError(
+      status,
+      err.code,
+      err.message,
+      { retryAfterSeconds: err.retryAfterSeconds },
+      retryHeaders,
+    );
   }
   if (message === "UNTRUSTED_ORIGIN") {
     return apiError(403, "FORBIDDEN", "Cross-origin mutation rejected.");

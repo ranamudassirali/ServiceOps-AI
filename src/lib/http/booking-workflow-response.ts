@@ -10,6 +10,7 @@ export function jsonFromBookingWorkflowResult(result: StartBookingResult, includ
     proposal: result.state.proposal,
     escalated: result.state.status === "escalated",
     simulated: result.state.executionMode === "mock",
+    businessError: result.state.businessError,
   };
 
   if (!includeInternal) {

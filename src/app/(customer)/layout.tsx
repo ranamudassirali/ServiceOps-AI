@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { ArrowLeft, Phone } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
+import { CustomerPortalNav } from "@/features/customer-portal/customer-portal-nav";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
-  title: "Book a Service",
+  title: {
+    default: "Customer Portal",
+    template: "%s · Texas Comfort HVAC",
+  },
   description:
     "Texas Comfort HVAC customer self-service booking demo — synthetic data only.",
 };
@@ -20,19 +25,35 @@ export default function CustomerPortalLayout({ children }: { children: React.Rea
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">Texas Comfort HVAC</p>
             <p className="text-lg font-semibold tracking-tight text-foreground">Customer service portal</p>
           </div>
-          <nav className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="hidden items-center gap-1.5 text-muted-foreground sm:inline-flex">
-              <Phone className="size-3.5" aria-hidden />
-              (555) 298-4200 demo
-            </span>
-            <Link
-              href="/overview"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          <div className="flex flex-col gap-3 sm:items-end">
+            <Suspense
+              fallback={
+                <nav aria-label="Customer portal" className="flex flex-wrap gap-2">
+                  <span className="rounded-md border border-border px-3 py-1.5 text-sm text-muted-foreground">
+                    Book a Service
+                  </span>
+                  <span className="rounded-md border border-border px-3 py-1.5 text-sm text-muted-foreground">
+                    My Appointments
+                  </span>
+                </nav>
+              }
             >
-              <ArrowLeft className="size-3.5" data-icon="inline-start" />
-              Operations Console
-            </Link>
-          </nav>
+              <CustomerPortalNav />
+            </Suspense>
+            <nav className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="hidden items-center gap-1.5 text-muted-foreground sm:inline-flex">
+                <Phone className="size-3.5" aria-hidden />
+                (555) 298-4200 demo
+              </span>
+              <Link
+                href="/overview"
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+              >
+                <ArrowLeft className="size-3.5" data-icon="inline-start" />
+                Operations Console
+              </Link>
+            </nav>
+          </div>
         </div>
       </header>
 

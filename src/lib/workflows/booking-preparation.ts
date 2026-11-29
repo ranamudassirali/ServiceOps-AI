@@ -1,13 +1,13 @@
 import { z } from "zod";
 import type { DatabaseClient } from "@/lib/db/client";
 import type { ToolContext } from "@/lib/tools/context";
+import { findCustomer } from "@/lib/tools/customers";
 import { classifySafetyConcern } from "@/lib/validation/safety";
 import {
   plannerPlanSchema,
   intakeOutputSchema,
   triageOutputSchema,
   supervisorOutputSchema,
-  type SupervisorOutput,
 } from "@/lib/agents/schemas";
 import { getBookingAgentDefinition } from "@/lib/agents/definitions";
 import { runAgentToolLoop } from "@/lib/llm/tool-loop";
@@ -44,6 +44,19 @@ import {
 } from "@/lib/workflows/persistence";
 import { validatePortalProposalCustomer } from "@/lib/customer/portal-proposal-guard";
 import { reconcileIntakeOutput } from "@/lib/workflows/intake-reconcile";
+import { applyIntakeGrounding } from "@/lib/workflows/intake-grounding";
+import { validateProposalAgainstGrounding } from "@/lib/workflows/proposal-consistency";
+import { findDuplicateCustomerServiceBooking } from "@/lib/workflows/duplicate-booking";
+import {
+  buildDuplicateCustomerMessage,
+  logDeterministicValidationRejection,
+  terminateBookingBusinessError,
+} from "@/lib/workflows/booking-business-error";
+import {
+  extractRequestGrounding,
+  groundingRequiresExplicitService,
+  resolveGroundedServiceCode,
+} from "@/lib/workflows/request-grounding";
 import {
   applyCatalogueToTriage,
   formatCatalogueForPrompt,
@@ -54,6 +67,8 @@ import {
 
 export const startBookingInputSchema = z.object({
   customerRequest: z.string().min(3).max(WORKFLOW_LLM_LIMITS.maxCustomerRequestChars),
+  /** Server-validated catalogue code from customer portal shortcuts (optional). */
+  serviceCode: z.string().min(2).max(32).optional(),
   /** Ignored for authorization — session comes from cookie only. */
   idempotencyKey: z.string().min(8).max(128).optional(),
 });
@@ -68,7 +83,11 @@ export async function runBookingPreparationWorkflow(
   client: DatabaseClient,
   scope: { demoSessionId: string; sessionToken: string },
   input: z.infer<typeof startBookingInputSchema>,
-  options?: { portalCustomerId?: string; bookingChannel?: "customer_portal" | "operations" },
+  options?: {
+    portalCustomerId?: string;
+    bookingChannel?: "customer_portal" | "operations";
+    structuredServiceCode?: string;
+  },
 ): Promise<StartBookingResult> {
   const active = await findActiveWorkflowRun(client, scope.demoSessionId);
   if (active) {
@@ -90,6 +109,7 @@ export async function runBookingPreparationWorkflow(
     referenceDateIso,
     portalCustomerId: options?.portalCustomerId,
     bookingChannel: options?.bookingChannel,
+    structuredServiceCode: options?.structuredServiceCode,
   });
 
   const runId = await insertWorkflowRun(client, scope.demoSessionId, state, input.idempotencyKey);
@@ -376,7 +396,29 @@ async function runIntakePhase(params: {
   });
 
   const recentAudits = await loadRecentToolAudits(params.client, params.runId, params.toolCtx.demoSessionId);
-  const reconciled = reconcileIntakeOutput(afterAgent.intake!, params.customerRequest, mapAuditsForReconcile(recentAudits));
+  let reconciled = reconcileIntakeOutput(afterAgent.intake!, params.customerRequest, mapAuditsForReconcile(recentAudits));
+
+  const { entries: catalogEntries } = await loadCompactServiceCatalogWithAudit(params.toolCtx, "intake_grounding");
+  const grounded = await applyIntakeGrounding({
+    ctx: params.toolCtx,
+    intake: reconciled,
+    customerRequest: params.customerRequest,
+    catalog: catalogEntries,
+    portalCustomerId: params.state.portalCustomerId,
+    bookingChannel: params.state.bookingChannel,
+    structuredServiceCode: params.state.structuredServiceCode,
+  });
+
+  if (!grounded.ok) {
+    reconciled = {
+      ...reconciled,
+      status: "needs_clarification",
+      missingFields: ["customerEmailOrPhone"],
+      clarificationMessage: grounded.clarificationMessage,
+    };
+  } else {
+    reconciled = grounded.intake;
+  }
 
   const state: BookingWorkflowState = {
     ...afterAgent,
@@ -497,6 +539,23 @@ async function runTriagePhase(params: {
   }
 
   state.triage = applyCatalogueToTriage(state.triage!, resolved);
+
+  const grounding = extractRequestGrounding(params.customerRequest, entries, {
+    structuredServiceCode: params.state.structuredServiceCode,
+  });
+  const groundedCode = resolveGroundedServiceCode(grounding, entries);
+  if (
+    groundedCode &&
+    params.state.scenarioId !== "supervisor_reject_fixture" &&
+    (groundingRequiresExplicitService(grounding) || grounding.structuredServiceCode)
+  ) {
+    state.triage = {
+      ...state.triage!,
+      serviceCode: groundedCode,
+      decisionSummary: `Catalogue service ${groundedCode} requested explicitly in customer message.`,
+    };
+  }
+
   state.status = "running";
   return { state, correctiveAttempted };
 }
@@ -534,6 +593,36 @@ async function guardPortalProposalOrFail(
   return failPortalCustomerMismatch(client, demoSessionId, runId, state, guard.message);
 }
 
+async function failOnDuplicateCustomerAppointment(
+  client: DatabaseClient,
+  demoSessionId: string,
+  runId: string,
+  state: BookingWorkflowState,
+  stepOrder: number,
+  toolCtx: ToolContext,
+  customer: { id: string } | null,
+): Promise<StartBookingResult | null> {
+  if (!customer || !state.proposal?.slotStart || !state.proposal.slotEnd) return null;
+  const dup = await findDuplicateCustomerServiceBooking(toolCtx, {
+    customerId: customer.id,
+    serviceId: state.proposal.serviceId,
+    address: state.proposal.address,
+    slotStart: state.proposal.slotStart,
+    slotEnd: state.proposal.slotEnd,
+  });
+  if (!dup.duplicate) return null;
+  return terminateBookingBusinessError({
+    client,
+    demoSessionId,
+    runId,
+    state,
+    stepOrder,
+    code: "DUPLICATE_CUSTOMER_APPOINTMENT",
+    customerMessage: buildDuplicateCustomerMessage(dup),
+    existingAppointmentId: dup.existingAppointmentId,
+  });
+}
+
 async function completeBookingFromProposal(
   client: DatabaseClient,
   scope: { demoSessionId: string; sessionToken: string },
@@ -557,7 +646,11 @@ async function completeBookingFromProposal(
 
   state.stage = "proposal_assembly";
   const intakeAudits = await loadRecentToolAudits(client, runId, scope.demoSessionId);
-  const customer = customerFromToolAudits(intakeAudits);
+  let customer = customerFromToolAudits(intakeAudits);
+  if (state.intake?.customerId) {
+    const resolved = await findCustomer(toolCtx, { customerId: state.intake.customerId });
+    if (resolved.ok && resolved.data) customer = resolved.data;
+  }
   const assembled = await assembleServiceProposal(
     toolCtx,
     intakeCheck.data,
@@ -599,7 +692,29 @@ async function completeBookingFromProposal(
   });
 
   let accepted = false;
+  let duplicateTerminal = await failOnDuplicateCustomerAppointment(
+    client,
+    scope.demoSessionId,
+    runId,
+    state,
+    stepOrder++,
+    toolCtx,
+    customer,
+  );
+  if (duplicateTerminal) return duplicateTerminal;
+
   while (!accepted) {
+    duplicateTerminal = await failOnDuplicateCustomerAppointment(
+      client,
+      scope.demoSessionId,
+      runId,
+      state,
+      stepOrder++,
+      toolCtx,
+      customer,
+    );
+    if (duplicateTerminal) return duplicateTerminal;
+
     state.stage = "supervision";
 
     const supervisorToolRun = await runSupervisorValidationTools(toolCtx, state.proposal!);
@@ -646,14 +761,46 @@ async function completeBookingFromProposal(
     stepOrder += 1;
 
     if (state.supervisor?.decision === "accept") {
-      if (!schedulePreference.ok) {
-        replaceSupervisorOutcome(state, {
-          decision: "reject",
-          summary: schedulePreference.message,
-          findings: [{ code: "SCHEDULE_PREFERENCE", message: schedulePreference.message }],
-          conflicts: ["slotStart"],
-          requiredCorrections: ["Select a slot in the customer requested next-week morning window."],
-        });
+      const catalogForConsistency = await loadCompactServiceCatalogWithAudit(toolCtx, "proposal_consistency");
+      const grounding = extractRequestGrounding(customerRequest, catalogForConsistency.entries, {
+        structuredServiceCode: state.structuredServiceCode,
+      });
+      const consistencyCustomer = customer ?? customerFromToolAudits(intakeAudits);
+      const consistencyCheck =
+        consistencyCustomer && state.proposal
+          ? validateProposalAgainstGrounding({
+              proposal: state.proposal,
+              grounding,
+              customer: consistencyCustomer,
+              catalog: catalogForConsistency.entries,
+              triage: state.triage!,
+              scenarioId: state.scenarioId,
+              customerRequest,
+              bookingChannel: state.bookingChannel,
+            })
+          : { ok: true as const };
+
+      if (!consistencyCheck.ok) {
+        await logDeterministicValidationRejection(
+          client,
+          scope.demoSessionId,
+          runId,
+          stepOrder++,
+          state,
+          "PROPOSAL_CONSISTENCY",
+          "Deterministic validation rejected this candidate: proposal does not satisfy authoritative request constraints.",
+          { findings: consistencyCheck.findings },
+        );
+      } else if (!schedulePreference.ok) {
+        await logDeterministicValidationRejection(
+          client,
+          scope.demoSessionId,
+          runId,
+          stepOrder++,
+          state,
+          "SCHEDULE_PREFERENCE",
+          `Deterministic validation rejected this candidate: ${schedulePreference.message}`,
+        );
       } else if (
         !supervisorToolRun.validation.ok ||
         (!supervisorToolRun.validation.data.valid &&
@@ -662,13 +809,16 @@ async function completeBookingFromProposal(
         const findings = supervisorToolRun.validation.ok
           ? supervisorToolRun.validation.data.errors.map((e) => ({ code: e.code, message: e.message }))
           : supervisorToolRun.validation.errors.map((e) => ({ code: e.code, message: e.message }));
-        replaceSupervisorOutcome(state, {
-          decision: "reject",
-          summary: "Deterministic booking validation failed supervisor review.",
-          findings,
-          conflicts: [],
-          requiredCorrections: ["Revise technician, slot, or pricing."],
-        });
+        await logDeterministicValidationRejection(
+          client,
+          scope.demoSessionId,
+          runId,
+          stepOrder++,
+          state,
+          "BOOKING_VALIDATION",
+          "Deterministic validation rejected this candidate: supervisor tooling validation failed.",
+          { findings },
+        );
       } else {
         accepted = true;
         state.status = "awaiting_confirmation";
@@ -799,17 +949,6 @@ function summarizeAgent(role: string, output: unknown): string {
     }
   }
   return `${role} step completed`;
-}
-
-function replaceSupervisorOutcome(state: BookingWorkflowState, outcome: SupervisorOutput): void {
-  state.supervisor = outcome;
-  const hist = [...state.supervisorHistory];
-  if (hist.length > 0) {
-    hist[hist.length - 1] = outcome;
-  } else {
-    hist.push(outcome);
-  }
-  state.supervisorHistory = hist;
 }
 
 function buildCustomerProposalMessage(state: BookingWorkflowState): string {

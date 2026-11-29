@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClock,
@@ -16,7 +17,14 @@ import {
   isBookingFormLocked,
   type BookingUiPhase,
 } from "@/lib/booking-ui/lifecycle";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { ensureDemoSessionInitialized } from "@/lib/customer/demo-session-bootstrap";
+import {
+  demoSessionBootstrapFailureMessage,
+  formatDemoRetryCountdown,
+  remainingDemoSessionCooldownSeconds,
+} from "@/lib/customer/demo-session-boot-feedback";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { DemoCustomerProfile } from "@/lib/security/demo-customer-identity";
@@ -36,6 +44,7 @@ type Proposal = {
   technicianName?: string;
   slotStart?: string;
   slotEnd?: string;
+  address?: { line1: string; city: string; state: string; postalCode: string };
   booked?: boolean;
   appointmentId?: string;
 };
@@ -50,6 +59,11 @@ type PrepareResponse = {
   simulated?: boolean;
   message?: string;
   code?: string;
+  businessError?: {
+    code: string;
+    message: string;
+    existingAppointmentId?: string;
+  };
 };
 
 type ConfirmResponse = {
@@ -118,10 +132,13 @@ export function CustomerPortalClient() {
   const [clarification, setClarification] = useState("");
   const [bootStatus, setBootStatus] = useState<"loading" | "ready" | "error">("loading");
   const [bootError, setBootError] = useState<string | null>(null);
+  const [bootRetryAfterSeconds, setBootRetryAfterSeconds] = useState<number | null>(null);
+  const [bootCooldownLeft, setBootCooldownLeft] = useState<number | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [identitySaving, setIdentitySaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedServiceCode, setSelectedServiceCode] = useState<string | null>(null);
   const selectGeneration = useRef(0);
 
   const phase = deriveBookingUiPhase(result, confirmResult, actionBusy);
@@ -164,10 +181,18 @@ export function CustomerPortalClient() {
     setBootStatus("loading");
     setBootError(null);
     try {
-      const sessionRes = await fetch("/api/demo/session", { method: "POST" });
-      const sessionData = (await sessionRes.json()) as { message?: string };
-      if (!sessionRes.ok) {
-        throw new Error(sessionData.message ?? "Could not start demo session");
+      const sessionBoot = await ensureDemoSessionInitialized();
+      if (!sessionBoot.ok) {
+        const msg = demoSessionBootstrapFailureMessage(sessionBoot) ?? "Could not start demo session";
+        if (isStale()) return;
+        setBootError(msg);
+        setBootRetryAfterSeconds(sessionBoot.retryAfterSeconds ?? null);
+        const cooldownSec =
+          sessionBoot.retryAfterSeconds ??
+          (remainingDemoSessionCooldownSeconds() > 0 ? remainingDemoSessionCooldownSeconds() : null);
+        setBootCooldownLeft(cooldownSec);
+        setBootStatus("error");
+        return;
       }
 
       const [catRes, custRes, identityRes] = await Promise.all([
@@ -209,9 +234,19 @@ export function CustomerPortalClient() {
     };
   }, [bootWorkspace]);
 
+  useEffect(() => {
+    if (bootStatus !== "error" || bootCooldownLeft == null || bootCooldownLeft <= 0) return;
+    const tick = window.setInterval(() => {
+      const left = remainingDemoSessionCooldownSeconds();
+      setBootCooldownLeft(left > 0 ? left : null);
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [bootStatus, bootCooldownLeft]);
+
   const retryBoot = useCallback(() => {
+    if (bootCooldownLeft != null && bootCooldownLeft > 0) return;
     void bootWorkspace(() => false);
-  }, [bootWorkspace]);
+  }, [bootWorkspace, bootCooldownLeft]);
 
   const selectCustomer = useCallback(async (customer: DemoCustomerProfile) => {
     const gen = ++selectGeneration.current;
@@ -242,6 +277,7 @@ export function CustomerPortalClient() {
       ? "I understand pricing requires an estimate."
       : `Typical service price in our catalogue is ${formatUsd(service.basePriceCents)}.`;
     const line = `I'd like to schedule ${service.name} (${service.code}). ${price} Please find an available appointment that works for my address.`;
+    setSelectedServiceCode(service.code);
     setRequest((prev) => (prev.trim() ? `${prev.trim()}\n\n${line}` : line));
   }, [formLocked]);
 
@@ -255,7 +291,10 @@ export function CustomerPortalClient() {
       const res = await fetch("/api/customer/workflows/booking/prepare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customerRequest: request }),
+        body: JSON.stringify({
+          customerRequest: request,
+          serviceCode: selectedServiceCode ?? undefined,
+        }),
       });
       const data = (await res.json()) as PrepareResponse;
       if (!res.ok) {
@@ -343,6 +382,7 @@ export function CustomerPortalClient() {
     setRunId(null);
     setClarification("");
     setError(null);
+    setSelectedServiceCode(null);
   }, []);
 
   const submitDisabled =
@@ -378,7 +418,19 @@ export function CustomerPortalClient() {
           <CardContent className="space-y-3 py-6 text-sm">
             <p className="font-medium text-destructive">Could not prepare your demo workspace</p>
             <p className="text-muted-foreground">{bootError ?? "Unknown error"}</p>
-            <Button type="button" size="sm" variant="outline" onClick={retryBoot}>
+            {bootCooldownLeft != null && bootCooldownLeft > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Try again in {formatDemoRetryCountdown(bootCooldownLeft)}
+                {bootRetryAfterSeconds ? ` (server interval ${formatDemoRetryCountdown(bootRetryAfterSeconds)})` : ""}.
+              </p>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={retryBoot}
+              disabled={bootCooldownLeft != null && bootCooldownLeft > 0}
+            >
               Retry
             </Button>
           </CardContent>
@@ -507,7 +559,16 @@ export function CustomerPortalClient() {
         </>
       )}
 
-      {progressLabel && (
+      {phase === "processing" && (
+        <Card className="border-primary/20">
+          <CardContent className="flex items-center gap-3 py-4 text-sm">
+            <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
+            <span>Preparing your service proposal… Checking catalogue, address, and open technician slots.</span>
+          </CardContent>
+        </Card>
+      )}
+
+      {progressLabel && phase !== "processing" && (
         <Card className="border-primary/20">
           <CardContent className="flex items-center gap-3 py-4 text-sm">
             {actionBusy ? (
@@ -589,6 +650,16 @@ export function CustomerPortalClient() {
                 <dt className="text-muted-foreground">Appointment</dt>
                 <dd>{formatChicago(proposal.slotStart)}</dd>
               </div>
+              <div className="sm:col-span-2">
+                <dt className="text-muted-foreground">Service address</dt>
+                <dd>
+                  {proposal.address
+                    ? `${proposal.address.line1}, ${proposal.address.city}, ${proposal.address.state} ${proposal.address.postalCode}`
+                    : selectedCustomer
+                      ? `${selectedCustomer.address.line1}, ${selectedCustomer.address.city}, ${selectedCustomer.address.state} ${selectedCustomer.address.postalCode}`
+                      : "—"}
+                </dd>
+              </div>
             </dl>
 
             {result?.customerFacingResponse && (
@@ -635,15 +706,33 @@ export function CustomerPortalClient() {
                 <dt className="text-muted-foreground">Appointment ({CHICAGO_TZ})</dt>
                 <dd>{formatChicago(proposal.slotStart)}</dd>
               </div>
+              <div className="sm:col-span-2">
+                <dt className="text-muted-foreground">Service address</dt>
+                <dd>
+                  {proposal.address
+                    ? `${proposal.address.line1}, ${proposal.address.city}, ${proposal.address.state} ${proposal.address.postalCode}`
+                    : selectedCustomer
+                      ? `${selectedCustomer.address.line1}, ${selectedCustomer.address.city}, ${selectedCustomer.address.state} ${selectedCustomer.address.postalCode}`
+                      : "—"}
+                </dd>
+              </div>
             </dl>
             {appointmentId && (
               <p className="text-xs text-muted-foreground">
                 Reference: <code className="rounded bg-muted px-1">{appointmentId}</code>
               </p>
             )}
-            <Button type="button" onClick={bookAnotherService}>
-              Book another service
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={bookAnotherService}>
+                Book another service
+              </Button>
+              <Link
+                href="/customer/appointments"
+                className={cn(buttonVariants({ variant: "outline" }))}
+              >
+                View my appointments
+              </Link>
+            </div>
             <p className="text-xs text-muted-foreground">
               Demo note for judges: this appointment also appears on the internal Dispatch Board in the same demo
               session.
@@ -656,6 +745,33 @@ export function CustomerPortalClient() {
         <Card>
           <CardContent className="space-y-3 py-6 text-sm">
             <p className="text-muted-foreground">You declined this proposal. No appointment was created.</p>
+            <Button type="button" variant="outline" onClick={bookAnotherService}>
+              Book another service
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {phase === "failed" && (
+        <Card className="border-destructive/30">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base text-destructive">We could not complete this request</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <p className="text-muted-foreground">
+              {result?.businessError?.message ??
+                result?.customerFacingResponse ??
+                "Please adjust your request and try again."}
+            </p>
+            {result?.businessError?.code === "DUPLICATE_CUSTOMER_APPOINTMENT" &&
+              result.businessError.existingAppointmentId && (
+                <Link
+                  href={`/customer/appointments/${result.businessError.existingAppointmentId}`}
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                >
+                  View existing appointment
+                </Link>
+              )}
             <Button type="button" variant="outline" onClick={bookAnotherService}>
               Book another service
             </Button>

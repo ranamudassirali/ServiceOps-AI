@@ -11,6 +11,8 @@ import {
   isBookingFormLocked,
 } from "@/lib/booking-ui/lifecycle";
 import { DEMO_EXAMPLE_REQUESTS } from "@/lib/workflows/demo-scenarios";
+import { ensureDemoSessionInitialized } from "@/lib/customer/demo-session-bootstrap";
+import { demoSessionBootstrapFailureMessage } from "@/lib/customer/demo-session-boot-feedback";
 
 type Proposal = {
   customerId?: string;
@@ -22,6 +24,7 @@ type Proposal = {
   technicianName?: string;
   slotStart?: string;
   slotEnd?: string;
+  address?: { line1: string; city: string; state: string; postalCode: string };
   booked?: boolean;
   awaitingCustomerConfirmation?: boolean;
   appointmentId?: string;
@@ -105,9 +108,10 @@ export function ServiceDeskClient() {
     setBooting(true);
     setError(null);
     try {
-      const res = await fetch("/api/demo/session", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message ?? "Session init failed");
+      const sessionBoot = await ensureDemoSessionInitialized();
+      if (!sessionBoot.ok) {
+        throw new Error(demoSessionBootstrapFailureMessage(sessionBoot) ?? "Session init failed");
+      }
       setSessionReady(true);
       await restoreOperationsWorkflow();
     } catch (e) {
@@ -251,6 +255,18 @@ export function ServiceDeskClient() {
         )}
       </div>
 
+      {(phase === "processing" || loading) && !showIntake && (
+        <div className="rounded-md border border-primary/25 bg-card p-6 text-sm shadow-sm">
+          <p className="flex items-center gap-2 font-medium">
+            <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+            Preparing your service proposal…
+          </p>
+          <p className="mt-2 text-muted-foreground">
+            Checking customer details, service options, and technician availability.
+          </p>
+        </div>
+      )}
+
       {showIntake && (
         <>
           <div className="space-y-2">
@@ -334,9 +350,17 @@ export function ServiceDeskClient() {
               <dt className="text-muted-foreground">Technician</dt>
               <dd>{proposal.technicianName ?? proposal.technicianId}</dd>
             </div>
-            <div className="sm:col-span-2">
+            <div>
               <dt className="text-muted-foreground">Appointment ({CHICAGO_TZ})</dt>
               <dd>{formatChicago(proposal.slotStart)}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-muted-foreground">Service address</dt>
+              <dd>
+                {proposal.address
+                  ? `${proposal.address.line1}, ${proposal.address.city}, ${proposal.address.state} ${proposal.address.postalCode}`
+                  : "—"}
+              </dd>
             </div>
           </dl>
           {result?.supervisor?.decision && (
@@ -378,6 +402,22 @@ export function ServiceDeskClient() {
               <dt className="text-muted-foreground">Service</dt>
               <dd>{proposal.serviceName ?? proposal.serviceCode}</dd>
             </div>
+            <div className="sm:col-span-2">
+              <dt className="text-muted-foreground">Service address</dt>
+              <dd>
+                {proposal.address
+                  ? `${proposal.address.line1}, ${proposal.address.city}, ${proposal.address.state} ${proposal.address.postalCode}`
+                  : "—"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Appointment ({CHICAGO_TZ})</dt>
+              <dd>{formatChicago(proposal.slotStart)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Technician</dt>
+              <dd>{proposal.technicianName ?? proposal.technicianId}</dd>
+            </div>
           </dl>
           {result?.supervisor?.decision && (
             <p className="text-xs text-muted-foreground">
@@ -399,7 +439,10 @@ export function ServiceDeskClient() {
         </div>
       )}
 
-      {result?.customerFacingResponse && phase !== "completed" && (
+      {result?.customerFacingResponse &&
+        phase !== "completed" &&
+        phase !== "declined" &&
+        phase !== "awaiting_confirmation" && (
         <div className="rounded-md border border-primary/30 bg-primary/5 p-4 text-sm">
           <p className="font-medium">Customer-facing response</p>
           <p className="mt-2">{result.customerFacingResponse}</p>

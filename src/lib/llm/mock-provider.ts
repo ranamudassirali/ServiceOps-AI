@@ -5,6 +5,22 @@ import {
   detectDemoScenario,
   type DemoScenarioId,
 } from "@/lib/workflows/demo-scenarios";
+import {
+  extractRequestGrounding,
+  parseDemoAccountContextBlock,
+  resolveGroundedCustomerEmail,
+  resolveGroundedServiceCode,
+} from "@/lib/workflows/request-grounding";
+import type { CompactServiceCatalogEntry } from "@/lib/tools/service-catalog";
+
+const MOCK_CATALOG: CompactServiceCatalogEntry[] = [
+  { code: "AC_DIAG", name: "AC diagnostic visit", description: "AC diagnostic visit", tier: "standard", skills: ["ac_diagnostic"], requiresEstimate: false },
+  { code: "AC_PM", name: "AC preventive maintenance", description: "AC preventive maintenance", tier: "standard", skills: ["ac_maintenance"], requiresEstimate: false },
+  { code: "HEAT_DIAG", name: "Heating diagnostic visit", description: "Heating diagnostic visit", tier: "standard", skills: ["heating_diagnostic"], requiresEstimate: false },
+  { code: "DUCT_CLEAN", name: "Duct cleaning service", description: "Duct cleaning service", tier: "standard", skills: ["duct"], requiresEstimate: false },
+  { code: "COMM_INSP", name: "Commercial HVAC inspection", description: "Commercial HVAC inspection", tier: "priority", skills: ["commercial_hvac"], requiresEstimate: false },
+  { code: "COMPLEX_REPAIR", name: "Complex system repair (estimate required)", description: "Estimate required", tier: "standard", skills: ["master_repair"], requiresEstimate: true },
+];
 
 function lastUserText(messages: ChatCompletionMessageParam[]): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -86,8 +102,9 @@ export function completeWithMockProvider(
     }
 
     if (!afterTools && request.tools?.some((t) => toolName(t) === "findCustomer")) {
-      const emailMatch = lastUserText(request.messages).match(/customer(\d+)@demo-texascomfort\.example/i);
-      const email = emailMatch ? `customer${emailMatch[1]}@demo-texascomfort.example` : "customer1@demo-texascomfort.example";
+      const userText = lastUserText(request.messages);
+      const grounding = extractRequestGrounding(userText, MOCK_CATALOG);
+      const email = resolveGroundedCustomerEmail(grounding) ?? "customer1@demo-texascomfort.example";
       return {
         executionMode: "mock",
         model: request.model,
@@ -112,6 +129,8 @@ export function completeWithMockProvider(
     }
 
     if (!afterTools && request.tools?.some((t) => toolName(t) === "validateServiceArea")) {
+      const userText = lastUserText(request.messages);
+      const address = mockAddressFromRequest(userText);
       return {
         executionMode: "mock",
         model: request.model,
@@ -127,20 +146,18 @@ export function completeWithMockProvider(
               type: "function",
               function: {
                 name: "validateServiceArea",
-                arguments: JSON.stringify({
-                  address: {
-                    line1: "101 Main Street",
-                    city: "Dallas",
-                    state: "TX",
-                    postalCode: "75201",
-                  },
-                }),
+                arguments: JSON.stringify({ address }),
               },
             },
           ],
         },
       };
     }
+
+    const userText = lastUserText(request.messages);
+    const grounding = extractRequestGrounding(userText, MOCK_CATALOG);
+  const email = resolveGroundedCustomerEmail(grounding) ?? "customer1@demo-texascomfort.example";
+  const address = mockAddressFromRequest(userText);
 
     return {
       executionMode: "mock",
@@ -152,17 +169,12 @@ export function completeWithMockProvider(
         role: "assistant",
         content: jsonContent({
           status: "complete",
-          customerRef: "customer1@demo-texascomfort.example",
-          problemDescription: extractProblem(lastUserText(request.messages)),
+          customerRef: email,
+          problemDescription: extractProblem(userText),
           preferredWindow: scenario === "no_qualified_tech"
             ? { dateIso: "2099-12-01", timePreference: "early morning" }
             : { dateIso: "relative:next_week", timePreference: "morning" },
-          address: {
-            line1: "101 Main Street",
-            city: "Dallas",
-            state: "TX",
-            postalCode: "75201",
-          },
+          address,
           missingFields: [],
         }),
       },
@@ -170,6 +182,12 @@ export function completeWithMockProvider(
   }
 
   if (role === "triage") {
+    const triageUserText = lastUserText(request.messages);
+    const triageGrounding = extractRequestGrounding(triageUserText, MOCK_CATALOG);
+    const serviceCode =
+      resolveGroundedServiceCode(triageGrounding, MOCK_CATALOG) ??
+      (scenario === "supervisor_reject_fixture" ? "DUCT_CLEAN" : "AC_DIAG");
+
     if (!afterTools && request.tools?.some((t) => toolName(t) === "getServiceDetails")) {
       return {
         executionMode: "mock",
@@ -186,7 +204,7 @@ export function completeWithMockProvider(
               type: "function",
               function: {
                 name: "getServiceDetails",
-                arguments: JSON.stringify({ serviceCode: "AC_DIAG" }),
+                arguments: JSON.stringify({ serviceCode }),
               },
             },
           ],
@@ -227,7 +245,7 @@ export function completeWithMockProvider(
       message: {
         role: "assistant",
         content: jsonContent({
-          serviceCode: "AC_DIAG",
+          serviceCode,
           urgency: scenario === "safety_hazard" ? "emergency" : "normal",
           priorityTier: "standard",
           requiredSkills: ["ac_diagnostic"],
@@ -433,4 +451,43 @@ function toolName(tool: NonNullable<ProviderCompletionRequest["tools"]>[number])
 function extractProblem(message: string): string {
   const cleaned = message.replace(/\[TEST:[^\]]+\]/gi, "").trim();
   return cleaned || "HVAC service requested";
+}
+
+function mockAddressFromRequest(message: string): {
+  line1: string;
+  city: string;
+  state: string;
+  postalCode: string;
+} {
+  const { addressLine1: demoLine, email } = parseDemoAccountContextBlock(message);
+  const grounding = extractRequestGrounding(message, MOCK_CATALOG);
+  const resolvedEmail = resolveGroundedCustomerEmail(grounding) ?? email;
+  const streetMatch = message.match(/\b(\d{2,4}\s+[\w\s]+(?:Street|St|Lane|Drive|Dr|Avenue|Ave)\b[^,\n]*)/i);
+  if (streetMatch) {
+    const line1 = streetMatch[1]!.trim();
+    const zipMatch = message.match(/\b(75\d{3})\b/);
+    return {
+      line1,
+      city: /plano/i.test(message) ? "Plano" : "Dallas",
+      state: "TX",
+      postalCode: zipMatch?.[1] ?? "75201",
+    };
+  }
+  if (demoLine) {
+    const zip = /plano/i.test(message) ? "75001" : "75201";
+    return {
+      line1: demoLine.split(",")[0]!.trim(),
+      city: /plano/i.test(message) ? "Plano" : "Dallas",
+      state: "TX",
+      postalCode: zip,
+    };
+  }
+  const numMatch = resolvedEmail?.match(/customer(\d{1,2})@/i);
+  const n = numMatch ? Number(numMatch[1]) : 1;
+  return {
+    line1: `${100 + n} Main Street`,
+    city: n % 3 === 0 ? "Plano" : "Dallas",
+    state: "TX",
+    postalCode: n % 2 === 0 ? "75201" : "75001",
+  };
 }
