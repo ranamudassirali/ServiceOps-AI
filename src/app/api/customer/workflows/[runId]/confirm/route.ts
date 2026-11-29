@@ -91,11 +91,16 @@ export async function POST(request: Request, { params }: Params) {
       const status =
         result.code === "NOT_FOUND"
           ? 404
-          : result.code === "CONFIRMATION_REQUIRED" || result.code === "INVALID_STATE"
-            ? 400
-            : result.code === "SCHEDULE_CONFLICT" || result.code === "PRICE_MISMATCH" || result.code === "STALE_PROPOSAL"
-              ? 409
-              : 422;
+          : result.code === "DUPLICATE_VALIDATION_UNAVAILABLE"
+            ? 503
+            : result.code === "CONFIRMATION_REQUIRED" || result.code === "INVALID_STATE"
+              ? 400
+              : result.code === "SCHEDULE_CONFLICT" ||
+                  result.code === "PRICE_MISMATCH" ||
+                  result.code === "STALE_PROPOSAL" ||
+                  result.code === "DUPLICATE_CUSTOMER_APPOINTMENT"
+                ? 409
+                : 422;
       return NextResponse.json(result, { status });
     }
 

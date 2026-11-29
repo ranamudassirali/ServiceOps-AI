@@ -3,7 +3,10 @@ import type { SessionScope } from "@/lib/db/scope";
 import { invokeConfirmWorkflowBooking } from "@/lib/db/booking-rpc";
 import type { ToolContext } from "@/lib/tools/context";
 import { validateBooking } from "@/lib/tools/scheduling";
-import { findDuplicateCustomerServiceBooking } from "@/lib/workflows/duplicate-booking";
+import {
+  DUPLICATE_VALIDATION_UNAVAILABLE_CODE,
+  findDuplicateCustomerServiceBooking,
+} from "@/lib/workflows/duplicate-booking";
 import type { BookingWorkflowState } from "@/lib/workflows/booking-state";
 import { getWorkflowRun, logAgentStep, logToolExecution, updateWorkflowRun } from "@/lib/workflows/persistence";
 
@@ -147,13 +150,23 @@ export async function runBookingConfirmation(
     slotStart: p.slotStart,
     slotEnd: p.slotEnd,
   });
-  if (duplicate.duplicate) {
+  if (duplicate.status === "unavailable") {
+    return {
+      ok: false,
+      runId,
+      status: row.status,
+      code: DUPLICATE_VALIDATION_UNAVAILABLE_CODE,
+      message: duplicate.message,
+      requiresReconfirmation: true,
+    };
+  }
+  if (duplicate.status === "duplicate") {
     return {
       ok: false,
       runId,
       status: row.status,
       code: "DUPLICATE_CUSTOMER_APPOINTMENT",
-      message: duplicate.message ?? "Duplicate overlapping appointment.",
+      message: duplicate.message,
       requiresReconfirmation: true,
     };
   }
