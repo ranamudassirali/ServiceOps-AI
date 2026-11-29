@@ -76,13 +76,15 @@ export function RecoveryAssignmentTable({
         <TableBody>
           {assignments.map((row) => {
             const base = baseline?.[row.appointmentId];
-            const delayMin =
-              base && row.newStart
-                ? Math.max(
-                    0,
-                    Math.round((new Date(row.newStart).getTime() - new Date(base.start).getTime()) / 60_000),
-                  )
-                : null;
+            const delayLabel = (() => {
+              if (!base?.start || !row.newStart) return "—";
+              const deltaMin = Math.round(
+                (new Date(row.newStart).getTime() - new Date(base.start).getTime()) / 60_000,
+              );
+              if (deltaMin === 0) return "Same time";
+              if (deltaMin < 0) return `Moved earlier (${Math.abs(deltaMin)} min)`;
+              return `Moved later (${deltaMin} min)`;
+            })();
             return (
               <TableRow key={row.appointmentId}>
                 <TableCell>{techniciansById.get(row.fromTechnicianId) ?? row.fromTechnicianId.slice(0, 8)}</TableCell>
@@ -97,7 +99,7 @@ export function RecoveryAssignmentTable({
                 <TableCell className="text-xs">
                   {row.unresolved ? "—" : row.newStart ? formatChicagoDateTime(row.newStart) : "Same time"}
                 </TableCell>
-                <TableCell className="tabular-nums">{delayMin != null ? `${delayMin} min` : "—"}</TableCell>
+                <TableCell className="text-xs tabular-nums">{delayLabel}</TableCell>
                 <TableCell>
                   {row.unresolved ? (
                     <StatusBadge tone="warning">{row.reason ?? "Unresolved"}</StatusBadge>

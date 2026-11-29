@@ -2,10 +2,31 @@ import { NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/db/client";
 import { getServerEnv } from "@/lib/env";
 import { mapThrownError } from "@/lib/http/api-error";
-import { assertApiRateLimit } from "@/lib/security/api-rate-limit";
-import { getOrCreateDemoSession } from "@/lib/security/demo-session";
+import { assertApiRateLimit, API_RATE_LIMITS } from "@/lib/security/api-rate-limit";
+import { getOrCreateDemoSession, resolveDemoSessionFromCookie } from "@/lib/security/demo-session";
+import { demoSessionInitRequiresCreationQuota } from "@/lib/security/demo-session-init";
 import { assertTrustedMutationOrigin } from "@/lib/security/mutation-origin";
 import { trustedRequestSourceKey } from "@/lib/security/request-source";
+
+/** Server-authoritative check — valid cookie session without creation quota. */
+export async function GET() {
+  const scope = await resolveDemoSessionFromCookie();
+  if (!scope) {
+    return NextResponse.json(
+      { active: false },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  return NextResponse.json(
+    {
+      active: true,
+      demoSessionId: scope.demoSessionId,
+      initialized: true,
+      reused: true,
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
 
 export async function POST(request: Request) {
   try {
@@ -35,11 +56,29 @@ export async function POST(request: Request) {
     );
   }
 
+  const existing = await resolveDemoSessionFromCookie();
+
+  if (existing) {
+    return NextResponse.json(
+      {
+        demoSessionId: existing.demoSessionId,
+        initialized: true,
+        reused: true,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const client = getServiceSupabase();
-  if (client) {
+  if (client && demoSessionInitRequiresCreationQuota(existing)) {
     try {
       const sourceKey = trustedRequestSourceKey(request);
-      await assertApiRateLimit(client, `demo_init:${sourceKey}`, 5);
+      await assertApiRateLimit(
+        client,
+        `demo_init:${sourceKey}`,
+        API_RATE_LIMITS.sessionInitPerSource10m,
+        API_RATE_LIMITS.windowSeconds,
+      );
     } catch (err) {
       return mapThrownError(err);
     }
@@ -50,6 +89,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       demoSessionId: session.demoSessionId,
       initialized: session.initialized,
+      reused: false,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to initialize demo session";

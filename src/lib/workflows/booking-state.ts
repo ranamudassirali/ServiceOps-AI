@@ -88,6 +88,12 @@ export type BookingWorkflowState = {
   /** Set when the customer self-service portal starts the workflow (demo identity cookie). */
   portalCustomerId?: string;
   bookingChannel?: "customer_portal" | "operations";
+  structuredServiceCode?: string;
+  businessError?: {
+    code: string;
+    message: string;
+    existingAppointmentId?: string;
+  };
   executionLease?: {
     ownerToken: string;
     fencingGeneration: number;
@@ -103,6 +109,7 @@ export function createInitialBookingState(params: {
   referenceDateIso: string;
   portalCustomerId?: string;
   bookingChannel?: "customer_portal" | "operations";
+  structuredServiceCode?: string;
 }): BookingWorkflowState {
   return {
     runId: params.runId,
@@ -110,6 +117,7 @@ export function createInitialBookingState(params: {
     customerRequest: params.customerRequest,
     portalCustomerId: params.portalCustomerId,
     bookingChannel: params.bookingChannel ?? "operations",
+    structuredServiceCode: params.structuredServiceCode,
     scenarioId: params.scenarioId,
     executionMode: params.executionMode,
     stage: "safety_precheck",

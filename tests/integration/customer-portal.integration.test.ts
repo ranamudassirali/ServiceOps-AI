@@ -174,4 +174,61 @@ describe.skipIf(!configured || !mockLlm)("Customer portal booking flow (mock LLM
 
     expect(after.count).toBe(before.count);
   });
+
+  it("terminates with DUPLICATE_CUSTOMER_APPOINTMENT when the same service slot overlaps", async () => {
+    const scope = await createIsolatedDemoSession();
+    createdSessionIds.push(scope.demoSessionId);
+    const client = requireServiceSupabase();
+    const { data: customer2, error: cErr } = await client
+      .from("customers")
+      .select("*")
+      .eq("demo_session_id", scope.demoSessionId)
+      .eq("email", "customer2@demo-texascomfort.example")
+      .single();
+    if (cErr || !customer2) throw new Error(cErr?.message ?? "customer2 missing");
+
+    const ductRequest = augmentCustomerRequestWithDemoProfile(
+      customer2 as CustomerRow,
+      "Please schedule duct cleaning at our home next week in the morning.",
+    );
+
+    const prep1 = await runBookingPreparationWorkflow(
+      client,
+      scope,
+      { customerRequest: ductRequest, serviceCode: "DUCT_CLEAN" },
+      { portalCustomerId: customer2.id, bookingChannel: "customer_portal" },
+    );
+    expect(prep1.status).toBe("awaiting_confirmation");
+
+    const confirm = await runBookingConfirmation(client, scope, prep1.runId, {
+      customerConfirmed: true,
+      idempotencyKey: "portal-duct-dup-12345678",
+    });
+    expect(confirm.ok).toBe(true);
+
+    const prep2 = await runBookingPreparationWorkflow(
+      client,
+      scope,
+      { customerRequest: ductRequest, serviceCode: "DUCT_CLEAN" },
+      { portalCustomerId: customer2.id, bookingChannel: "customer_portal" },
+    );
+    expect(prep2.status).toBe("failed");
+    expect(prep2.state.businessError?.code).toBe("DUPLICATE_CUSTOMER_APPOINTMENT");
+    expect(prep2.state.businessError?.existingAppointmentId).toBeTruthy();
+
+    expect(prep2.state.errors.some((e) => e.code === "DUPLICATE_CUSTOMER_APPOINTMENT")).toBe(true);
+
+    const { data: steps } = await client
+      .from("agent_steps")
+      .select("phase, summary, output_json")
+      .eq("workflow_run_id", prep2.runId)
+      .eq("agent_name", "orchestrator");
+    expect(
+      (steps ?? []).some(
+        (s) =>
+          s.phase === "deterministic_validation" &&
+          String(s.summary).includes("DUPLICATE_CUSTOMER_APPOINTMENT"),
+      ),
+    ).toBe(true);
+  });
 });

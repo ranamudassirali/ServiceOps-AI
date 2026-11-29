@@ -3,6 +3,7 @@ import type { SessionScope } from "@/lib/db/scope";
 import { invokeConfirmWorkflowBooking } from "@/lib/db/booking-rpc";
 import type { ToolContext } from "@/lib/tools/context";
 import { validateBooking } from "@/lib/tools/scheduling";
+import { findDuplicateCustomerServiceBooking } from "@/lib/workflows/duplicate-booking";
 import type { BookingWorkflowState } from "@/lib/workflows/booking-state";
 import { getWorkflowRun, logAgentStep, logToolExecution, updateWorkflowRun } from "@/lib/workflows/persistence";
 
@@ -61,7 +62,12 @@ export async function runBookingConfirmation(
     if (!rpc.ok) {
       return { ok: false, runId, status: row.status, code: rpc.code, message: rpc.message };
     }
-    const next: BookingWorkflowState = { ...state, status: "cancelled", stage: "finalizing" };
+    const next: BookingWorkflowState = {
+      ...state,
+      status: "cancelled",
+      stage: "finalizing",
+      customerFacingResponse: "Proposal declined — no appointment created.",
+    };
     await updateWorkflowRun(client, runId, scope.demoSessionId, next, "cancelled", "unleased");
     await logAgentStep(client, scope.demoSessionId, runId, 900, "customer", "confirmation", "Customer declined proposal.", {
       decline: true,
@@ -133,6 +139,24 @@ export async function runBookingConfirmation(
     idempotencyKey: input.idempotencyKey,
     customerConfirmed: true,
   });
+
+  const duplicate = await findDuplicateCustomerServiceBooking(toolCtx, {
+    customerId: p.customerId,
+    serviceId: p.serviceId,
+    address: p.address,
+    slotStart: p.slotStart,
+    slotEnd: p.slotEnd,
+  });
+  if (duplicate.duplicate) {
+    return {
+      ok: false,
+      runId,
+      status: row.status,
+      code: "DUPLICATE_CUSTOMER_APPOINTMENT",
+      message: duplicate.message ?? "Duplicate overlapping appointment.",
+      requiresReconfirmation: true,
+    };
+  }
 
   const validationStart = Date.now();
   const validation = await validateBooking(toolCtx, {

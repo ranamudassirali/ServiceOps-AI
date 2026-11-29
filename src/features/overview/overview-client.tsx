@@ -14,6 +14,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatUsdFromCents } from "@/lib/format/money";
 import { cn } from "@/lib/utils";
+import { ensureDemoSessionInitialized } from "@/lib/customer/demo-session-bootstrap";
+import { demoSessionBootstrapFailureMessage } from "@/lib/customer/demo-session-boot-feedback";
 
 type OverviewPayload = {
   hasSession: boolean;
@@ -55,10 +57,9 @@ type OverviewPayload = {
 };
 
 async function launchMarcusScenario(): Promise<string> {
-  const sessionRes = await fetch("/api/demo/session", { method: "POST" });
-  if (!sessionRes.ok) {
-    const json = await sessionRes.json();
-    throw new Error(json.message ?? "Session required");
+  const sessionBoot = await ensureDemoSessionInitialized();
+  if (!sessionBoot.ok) {
+    throw new Error(demoSessionBootstrapFailureMessage(sessionBoot) ?? "Session required");
   }
   const preset = await fetch("/api/recovery/disruptions/marcus-preset", { method: "POST" });
   if (!preset.ok) {
@@ -100,9 +101,10 @@ export function OverviewClient() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/demo/session", { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.message ?? "Session init failed");
+      const sessionBoot = await ensureDemoSessionInitialized();
+      if (!sessionBoot.ok) {
+        throw new Error(demoSessionBootstrapFailureMessage(sessionBoot) ?? "Session init failed");
+      }
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Session init failed");

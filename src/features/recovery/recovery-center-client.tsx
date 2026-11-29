@@ -557,14 +557,26 @@ export function RecoveryCenterClient() {
             {state.supervisor.decision}
           </Badge>
           <p className="text-sm">{state.supervisor.summary}</p>
-          <p className="text-xs text-muted-foreground">
-            Approval readiness:{" "}
-            {state.supervisor.decision === "accept" ? (
-              <span className="font-medium text-success">Ready for manager approval</span>
-            ) : (
-              <span className="font-medium text-destructive">Not ready — resolve findings first</span>
-            )}
-          </p>
+          {isCompleted ? (
+            <p className="text-xs text-muted-foreground">
+              Recovery status:{" "}
+              <span className="font-medium text-foreground">
+                Applied — {state.execution?.appliedCount ?? "—"} appointment update(s)
+                {state.execution?.unresolvedCount
+                  ? ` · ${state.execution.unresolvedCount} unresolved`
+                  : ""}
+              </span>
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Approval readiness:{" "}
+              {state.supervisor.decision === "accept" ? (
+                <span className="font-medium text-success">Ready for manager approval</span>
+              ) : (
+                <span className="font-medium text-destructive">Not ready — resolve findings first</span>
+              )}
+            </p>
+          )}
           {state.supervisor.findings?.map((f) => (
             <p key={f.code} className="text-xs text-destructive">
               {f.code}: {f.message}
