@@ -6,7 +6,7 @@
 - [x] Landing page + dashboard shell + nav placeholders
 - [x] Env templates, docs, Cursor rules
 - [x] Lint / typecheck / production build green
-- [ ] GitHub remote & Vercel deploy (operator — see `docs/PHASE8_DEPLOYMENT_GUIDE.md`)
+- [x] Public GitHub + Vercel deploy — https://github.com/dev-mudassir-ali/ServiceOps-AI · https://service-ops-ai.vercel.app/
 
 ## Phase 2 — Data & tools ✅ (current)
 
@@ -61,25 +61,28 @@
 - [x] Recovery production hardening + remove integration failure injection (`20251128100010`)
 - [x] API abuse limits, CSRF/origin checks, security headers
 - [x] Phase 7.1 fail-closed controls, mutation guards, workflow leases (code)
-- [ ] Apply Phase 7 migrations `000009`–`000012`, `000014`–`000016` to remote Supabase (manual); optional test fixtures under `supabase/test-fixtures/`; see `docs/PHASE7_OPERATOR_VERIFICATION.md`
-- [ ] Configure conservative budget + live smoke (explicit approval only)
-- [ ] Final Vercel env configuration and README demo script
+- [x] Apply Phase 7 migrations on operator Supabase (dependency-safe order in `docs/DATABASE.md`; test fixtures optional)
+- [x] Configure budget + live smoke — `docs/LIVE_PRODUCTION_VERIFICATION.md`
+- [x] Vercel live env + README judge script (Phase 8.7)
 
-## Phase 8 — Deployment preparation (current)
+## Phase 8 — Deployment & submission (current)
 
-- [x] Deployment readiness review and blocker list (`docs/PHASE8_IMPLEMENTATION_REPORT.md`)
-- [x] Pre-push secret audit (local tooling; enable GitHub scanning after push)
-- [x] Environment inventory and Vercel operator guide (`docs/PHASE8_DEPLOYMENT_GUIDE.md`)
-- [x] README judge-facing refresh (no fabricated metrics; URL placeholder)
-- [x] Verification suite re-run (typecheck, lint, test, build)
-- [ ] Operator: public GitHub push
-- [ ] Operator: Vercel mock production deploy + smoke
-- [ ] Operator: global budget + controlled live LiteLLM (explicit approval)
+- [x] Deployment readiness review (`docs/PHASE8_IMPLEMENTATION_REPORT.md`)
+- [x] Environment inventory and operator guide (`docs/PHASE8_DEPLOYMENT_GUIDE.md`)
+- [x] Public GitHub + Vercel production URL (operator)
+- [x] Controlled live LiteLLM smoke — recorded in `docs/LIVE_PRODUCTION_VERIFICATION.md` (2026-11-29)
+- [x] Phase 8.7 — README + live verification doc (judge entry point; no app code changes)
 
-## Stop line
+## Phase 8.7 — Final documentation ✅
 
-Do **not** start Phase 4 (transactional booking execution) without explicit approval.
+- [x] `README.md` — judge walkthrough, architecture, verified metrics (linked)
+- [x] `docs/LIVE_PRODUCTION_VERIFICATION.md` — production run IDs, costs, limitations
+- [x] Agent doc refresh for Workflow B (`docs/AGENTS.md`)
 
-### Phase 2 technical debt (unchanged)
+## Stop line (hackathon v1)
 
-- `createBooking` and `applyRecoveryPlan` are not fully atomic — transactional RPCs planned before Phases 4–5 execution.
+Do **not** expand stack (LangGraph, Redis, separate backends, CRM, voice) without explicit approval — see project rules.
+
+### Historical note
+
+Transactional booking and recovery are implemented via **`confirm_workflow_booking`** and **`apply_recovery_plan_transactional`** (Phases 4–5). Legacy TS helpers may remain for tests only.

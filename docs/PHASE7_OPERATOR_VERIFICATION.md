@@ -2,21 +2,11 @@
 
 Use **one** Supabase project. Protect the judging ledger (`budget_key = global`) and existing demo data.
 
-## 1. Apply migrations (manual, in order)
+## 1. Apply migrations (manual, dependency-safe order)
 
-Open **Supabase → SQL Editor**. Run each file from the repo **in order** (do not skip, do not reset the database):
+Open **Supabase → SQL Editor**. Use the **full** fifteen-step sequence in [DATABASE.md](./DATABASE.md#migrations-dependency-safe-order) (Phases 2–7). If Phase 2–6 are already applied, run only the Phase 7 rows (steps 9–15) in order — do not skip or reset the database.
 
-| Order | File |
-|------:|------|
-| 1 | `supabase/migrations/20251128100009_phase7_global_llm_controls.sql` |
-| 2 | `supabase/migrations/20251128100010_phase7_recovery_production_hardening.sql` |
-| 3 | `supabase/migrations/20251128100011_phase7_workflow_leases_budget_fix.sql` |
-| 4 | `supabase/migrations/20251128100012_phase7_session_integrity.sql` |
-| 5 | `supabase/migrations/20251128100014_phase7_schedule_locks.sql` |
-| 6 | `supabase/migrations/20251128100015_phase7_atomic_workflow_persistence.sql` |
-| 7 | `supabase/migrations/20251128100016_phase7_integration_test_budget.sql` |
-
-**Not in production order:** `supabase/test-fixtures/phase7_integration_test_fixtures.sql` (optional subtransaction probe).
+**Not in production order:** everything under `supabase/test-fixtures/` (optional).
 
 After apply:
 
@@ -83,7 +73,7 @@ The **`global`** row is not configured or settled by these tests.
 
 Full concurrent transaction coverage requires migrations **000011–000015** and dedicated synthetic sessions. After apply, re-run the full integration suite; workflow tests use real lease RPCs when available.
 
-Keep `LLM_LIVE_ENABLED=false` and `LLM_EXECUTION_MODE=mock` until an approved smoke test.
+On a **new** project, keep `LLM_LIVE_ENABLED=false` and `LLM_EXECUTION_MODE=mock` until migrations, budget SQL, and an approved live smoke pass. The **hackathon judging deployment** has completed that gate and runs **live** (see [LIVE_PRODUCTION_VERIFICATION.md](./LIVE_PRODUCTION_VERIFICATION.md)).
 
 ## 7. Read-only post-apply verification (SQL Editor)
 

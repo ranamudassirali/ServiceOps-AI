@@ -8,17 +8,16 @@
 
 ## 1. Deployment readiness verdict
 
-**Conditional ready** for operator-led public GitHub push and Vercel **mock** deployment.
+**Ready** for hackathon judging on live LiteLLM (2026-11-29 update — see [LIVE_PRODUCTION_VERIFICATION.md](./LIVE_PRODUCTION_VERIFICATION.md)).
 
 | Area | Status |
 |------|--------|
-| Production build / tests / lint / typecheck | **Pass** (this run) |
-| Supabase (operator project) | **Assumed** migrations through `000016` + `INTEGRITY_OK` per operator verification |
+| Production build / tests / lint / typecheck | **Pass** (2026-11-28 baseline; 162 passed / 3 skipped cited in README) |
+| Supabase (operator project) | Migrations + `INTEGRITY_OK` per operator (see [DATABASE.md](./DATABASE.md#migrations-dependency-safe-order)) |
 | Secret-safe Git tree | **Pass** (audit below) |
-| Vercel project / public URL | **Not done** (operator) |
-| Post-deploy mock smoke | **Not done** (operator) |
-| Post–Phase 7 live smoke on deployed domain | **Not done** (operator) |
-| Global LiteLLM budget configured | **Not done** (intentional) |
+| Vercel project / public URL | **Live** — https://service-ops-ai.vercel.app/ |
+| Post-deploy judging smoke | **Recorded** — live booking + recovery |
+| Global LiteLLM budget configured | **Yes** — live smoke spend in LIVE_PRODUCTION_VERIFICATION |
 
 ---
 
@@ -26,11 +25,12 @@
 
 | ID | Blocker | Severity | Mitigation |
 |----|---------|----------|------------|
-| B1 | No GitHub remote / public repo | Submission | Operator steps in [PHASE8_DEPLOYMENT_GUIDE.md](./PHASE8_DEPLOYMENT_GUIDE.md) |
-| B2 | No Vercel deployment or production URL | Submission | Import repo; set env; deploy |
-| B3 | `DEMO_INIT_API_KEY` + `ALLOWED_APP_ORIGINS` unset on Vercel | High for public demo | Configure before open judging |
-| B4 | Serverless **duration** — mock workflows ~6–9s per request; live multi-agent runs longer | Medium | Prefer Vercel Pro; monitor Hobby 10s cap |
-| B5 | Deployed post-security live smoke not recorded | Medium | After deploy + optional live enable |
+| B1 | ~~No GitHub remote~~ | Resolved | https://github.com/dev-mudassir-ali/ServiceOps-AI |
+| B2 | ~~No Vercel URL~~ | Resolved | https://service-ops-ai.vercel.app/ |
+| B3 | `ALLOWED_APP_ORIGINS` misconfiguration | Medium | Set canonical production origin(s) |
+| B3b | `DEMO_INIT_API_KEY` optional | Low | **Unset** on judging deploy — judges init without secret; set only for operator hardening |
+| B4 | Serverless **duration** — live multi-agent runs can be long | Medium | Tune per Vercel plan / Fluid Compute / optional route `maxDuration` |
+| B5 | ~~Live smoke not recorded~~ | Resolved | LIVE_PRODUCTION_VERIFICATION.md |
 | B6 | `SECURITY_STRICT=true` + production `NODE_ENV` requires Phase 7 SQL on Supabase | High if migrations missing | Already applied locally per operator; verify remote |
 
 **Not blockers:** No `vercel.json` required for initial deploy. No filesystem persistence for workflow state. No client-side service role usage. `next build` emits middleware deprecation notice (migrate to `proxy` later — non-blocking).
@@ -77,7 +77,7 @@ No application source, SQL migrations, or Vercel config files modified.
 
 ## 5. Environment variable inventory (exact names)
 
-| Variable | Required | Server / public | Purpose | Production (initial mock) |
+| Variable | Required | Server / public | Purpose | Production (judging — live) |
 |----------|----------|-----------------|---------|---------------------------|
 | `SUPABASE_URL` | Yes | Server | Postgres API | Project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server | DML + security RPCs | Service role secret |
@@ -90,13 +90,13 @@ No application source, SQL migrations, or Vercel config files modified.
 | `LLM_PRICE_SONNET_OUTPUT_MICRO_USD_PER_M` | Live only | Server | Settlement | Organizer-verified value |
 | `LLM_PRICE_HAIKU_INPUT_MICRO_USD_PER_M` | Live only | Server | Settlement | Organizer-verified value |
 | `LLM_PRICE_HAIKU_OUTPUT_MICRO_USD_PER_M` | Live only | Server | Settlement | Organizer-verified value |
-| `LLM_EXECUTION_MODE` | Yes | Server | `mock` \| `live` | `mock` |
-| `LLM_LIVE_ENABLED` | Yes | Server | Env kill switch | `false` |
+| `LLM_EXECUTION_MODE` | Yes | Server | `mock` \| `live` | `live` |
+| `LLM_LIVE_ENABLED` | Yes | Server | Env kill switch | `true` |
 | `AGENT_MODE` | No | Server | `demo` \| `development` \| `production` | `demo` |
 | `SECURITY_STRICT` | Yes (prod) | Server | Fail closed without RPCs | `true` |
 | `ALLOW_LOCAL_SECURITY_BYPASS` | Yes (prod) | Server | Local dev only escape | `false` |
 | `PHASE7_SECURITY_TESTS_ENABLED` | Yes (prod) | Server | Ledger integration tests | `false` |
-| `DEMO_INIT_API_KEY` | Recommended | Server | Protects `POST /api/demo/session` | Strong random ≥16 chars |
+| `DEMO_INIT_API_KEY` | Optional | Server | If set, protects `POST /api/demo/session` | **Unset** on public judging deploy |
 | `ALLOWED_APP_ORIGINS` | Recommended | Server | CSRF origin allowlist | Production HTTPS origin(s) |
 | `NEXT_PUBLIC_APP_URL` | Recommended | **Public** | Canonical app URL for allowlist | `https://….vercel.app` |
 | `VERCEL_URL` | Auto | Server | Preview host allowlist | Set by Vercel |
@@ -110,9 +110,9 @@ Test-only (never Production on Vercel): `PHASE7_SECURITY_TESTS_ENABLED=true` ena
 
 | Setting | Current repo | Recommendation |
 |---------|--------------|----------------|
-| `vercel.json` | Absent | None required for mock MVP |
+| `vercel.json` | Absent | Platform defaults |
 | Route `runtime` | Default Node.js | Keep default |
-| `maxDuration` | Not set | Add on workflow routes **only** if on Vercel Pro and live p95 exceeds limits |
+| `maxDuration` | Not set in repo | Operator adjusts per Vercel plan + Fluid Compute if timeouts observed |
 | Build command | `npm run build` | Default |
 | Install | `npm install` | Default |
 | Middleware | `src/middleware.ts` — security headers + CSP | Active; Next.js 16 deprecates `middleware` name in favor of `proxy` (warning only) |
@@ -188,15 +188,15 @@ See [PHASE8_DEPLOYMENT_GUIDE.md](./PHASE8_DEPLOYMENT_GUIDE.md) for full checklis
 
 ## 11. Remaining work before live judging
 
-1. Push to **public** GitHub; enable secret scanning on the org/repo.
-2. Vercel production deploy with mock env (section 4–6 of deployment guide).
-3. Deployed mock E2E smoke (booking + Marcus recovery + Mission Control).
-4. Set `NEXT_PUBLIC_APP_URL` in README to real Vercel URL.
-5. Verify LiteLLM remaining balance and official model pricing.
-6. Configure `configure_llm_global_budget` once (conservative).
-7. Optional: controlled live smoke; then prefer mock for routine demos to preserve credits.
-8. Consider Vercel Pro + `maxDuration` on workflow routes if live timeouts occur.
-9. Post-deploy security: confirm `DEMO_INIT_API_KEY` rotation procedure documented for operators.
+**Update (2026-11-29):** Public URLs and live smoke are documented in [LIVE_PRODUCTION_VERIFICATION.md](./LIVE_PRODUCTION_VERIFICATION.md). README lists https://service-ops-ai.vercel.app/ and the GitHub remote.
+
+Optional operator tasks:
+
+1. Enable GitHub secret scanning on the org/repo if not already on.
+2. Keep production on **live** for judging; use **mock** only in local dev / CI.
+3. If function timeouts occur, adjust Vercel duration settings where the platform allows.
+4. Optional: set `DEMO_INIT_API_KEY` if open demo init is abused (not required for current URL).
+5. Reconcile gateway balance vs `llm_global_budget` ceiling before additional live runs.
 
 ---
 
@@ -207,6 +207,6 @@ See [PHASE8_DEPLOYMENT_GUIDE.md](./PHASE8_DEPLOYMENT_GUIDE.md) for full checklis
 - [x] Server-only credentials pattern
 - [x] Mock default preserved
 - [x] Operator documentation complete
-- [ ] Public URL live
-- [ ] Judging budget configured
-- [ ] Live smoke on production domain
+- [x] Public URL live (https://service-ops-ai.vercel.app/)
+- [x] Judging budget configured (operator; live smoke recorded 2026-11-29)
+- [x] Live smoke on production domain — see LIVE_PRODUCTION_VERIFICATION.md

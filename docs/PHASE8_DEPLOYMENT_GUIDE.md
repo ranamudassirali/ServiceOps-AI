@@ -1,6 +1,8 @@
 # Phase 8 — Operator deployment guide
 
-Manual steps for public GitHub, Vercel, mock production deploy, and controlled live LiteLLM. **No automatic push or deploy from this repository.**
+Manual steps for public GitHub, Vercel, and **live** LiteLLM judging deployment. **No automatic push or deploy from this repository.**
+
+**Current public production** (https://service-ops-ai.vercel.app/) runs **live** LiteLLM with a configured database budget and Phase 7 security controls. **Mock** mode remains for local development and Vitest only.
 
 **Deadline reference:** November 30, 2026, 2:00 PM Pakistan time (organizer submission).
 
@@ -64,26 +66,47 @@ There is **no** `vercel.json` in this repo; platform defaults apply.
 
 Set for **Production** (and Preview if you want parity). Mark secrets as **Sensitive**.
 
-### Required for mock judging deployment
+### Required for production judging (live LiteLLM)
 
 | Variable | Value (production) |
 |----------|-------------------|
 | `SUPABASE_URL` | Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key (server only) |
-| `LLM_EXECUTION_MODE` | `mock` |
-| `LLM_LIVE_ENABLED` | `false` |
+| `LITELLM_API_KEY` | Organizer gateway key (Sensitive) |
+| `LLM_EXECUTION_MODE` | `live` |
+| `LLM_LIVE_ENABLED` | `true` |
+| `LLM_PRICE_SONNET_INPUT_MICRO_USD_PER_M` | Verified pricing (integers) |
+| `LLM_PRICE_SONNET_OUTPUT_MICRO_USD_PER_M` | Verified pricing |
+| `LLM_PRICE_HAIKU_INPUT_MICRO_USD_PER_M` | Verified pricing |
+| `LLM_PRICE_HAIKU_OUTPUT_MICRO_USD_PER_M` | Verified pricing |
 | `SECURITY_STRICT` | `true` |
 | `ALLOW_LOCAL_SECURITY_BYPASS` | `false` |
 | `PHASE7_SECURITY_TESTS_ENABLED` | `false` |
 | `AGENT_MODE` | `demo` (or `production` if you want stricter mode flags) |
 
-### Strongly recommended (public demo abuse)
+Also require DB `live_enabled=true` on `llm_global_budget` (`budget_key = 'global'`) after `configure_llm_global_budget` — see §8.
+
+### Strongly recommended (origin safety)
 
 | Variable | Value |
 |----------|--------|
-| `DEMO_INIT_API_KEY` | Random string ≥ 16 chars; share only with judges if needed |
-| `NEXT_PUBLIC_APP_URL` | Canonical HTTPS URL, e.g. `https://<project>.vercel.app` or custom domain |
+| `NEXT_PUBLIC_APP_URL` | Canonical HTTPS URL, e.g. `https://service-ops-ai.vercel.app` |
 | `ALLOWED_APP_ORIGINS` | Same URL(s), comma-separated if multiple (preview + production) |
+
+### Optional operator hardening (not used on current public judging deploy)
+
+| Variable | Value |
+|----------|--------|
+| `DEMO_INIT_API_KEY` | If **set**, `POST /api/demo/session` requires header `x-demo-init-key`. **Unset** on the current public URL so judges initialize without a secret. |
+
+### Optional mock-only bootstrap (local or disposable preview)
+
+| Variable | Value |
+|----------|--------|
+| `LLM_EXECUTION_MODE` | `mock` |
+| `LLM_LIVE_ENABLED` | `false` |
+| `LITELLM_API_KEY` | Omit |
+| `LLM_PRICE_*` | Omit |
 
 ### Defaults (optional overrides)
 
@@ -93,17 +116,13 @@ Set for **Production** (and Preview if you want parity). Mark secrets as **Sensi
 | `LITELLM_REASONING_MODEL` | `claude-sonnet-5-5` |
 | `LITELLM_FAST_MODEL` | `claude-haiku` |
 
-### Omit on initial mock deploy
-
-- `LITELLM_API_KEY` (not needed for mock)
-- `LLM_PRICE_*_MICRO_USD_PER_M` (required only for live)
 - `SUPABASE_ANON_KEY` (not required for app runtime)
 
 **Never** set `NEXT_PUBLIC_*` to service role, LiteLLM key, or init key.
 
 ---
 
-## 5. Initial mock deployment
+## 5. Deploy production
 
 1. Deploy Production from Vercel dashboard (or push to default branch if Git integration auto-deploys).
 2. Wait for build success (local reference: Next.js 16.4.6, `cacheComponents` enabled).
@@ -111,15 +130,15 @@ Set for **Production** (and Preview if you want parity). Mark secrets as **Sensi
 
 ---
 
-## 6. Public smoke testing (mock, post-deploy)
+## 6. Public smoke testing (judging deployment)
 
 With browser devtools **Network** open:
 
-1. **POST** `/api/demo/session` — if `DEMO_INIT_API_KEY` is set, include header `x-demo-init-key: <value>`. Expect `200` and session cookie (`serviceops_demo_session`, `Secure` on HTTPS).
-2. **Service Desk** — run booking preparation (mock). Expect `executionMode: mock` / simulated indicator.
+1. **POST** `/api/demo/session` — on the current public deploy, **no** init key. Expect `200` and session cookie (`serviceops_demo_session`, `Secure` on HTTPS). If you later set `DEMO_INIT_API_KEY`, include `x-demo-init-key`.
+2. **Service Desk** — run booking preparation. Expect `executionMode: live` when env + DB budget allow live.
 3. Confirm booking when offered → **Dispatch** shows appointment.
-4. **Recovery Center** → Marcus preset → analyze → approve & apply (mock).
-5. **Mission Control** — agent steps and tool executions visible for run ids.
+4. **Recovery Center** → Marcus preset → analyze → approve & apply.
+5. **Mission Control** — agent steps and business tool executions visible for run ids.
 6. **Business Impact** — synthetic metrics only.
 
 If mutations return `403` / `UNTRUSTED_ORIGIN`, add the exact browser origin to `ALLOWED_APP_ORIGINS` and `NEXT_PUBLIC_APP_URL`.
@@ -172,35 +191,22 @@ WHERE budget_key = 'global';
 
 ---
 
-## 9. Enable controlled live execution
+## 9. Live execution gate (env + database)
 
-Only when mock deploy is stable and budget is configured:
+Judging production requires **both**:
 
-### Vercel environment (Production)
-
-| Variable | Value |
-|----------|--------|
-| `LITELLM_API_KEY` | Organizer key (Sensitive) |
-| `LLM_PRICE_SONNET_INPUT_MICRO_USD_PER_M` | Verified integer micro-USD per 1M input tokens |
-| `LLM_PRICE_SONNET_OUTPUT_MICRO_USD_PER_M` | Verified output pricing |
-| `LLM_PRICE_HAIKU_INPUT_MICRO_USD_PER_M` | Verified |
-| `LLM_PRICE_HAIKU_OUTPUT_MICRO_USD_PER_M` | Verified |
-| `LLM_EXECUTION_MODE` | `live` |
-| `LLM_LIVE_ENABLED` | `true` |
-
-Redeploy after changing env vars.
-
-### Database
+1. Vercel env: `LLM_EXECUTION_MODE=live`, `LLM_LIVE_ENABLED=true`, `LITELLM_API_KEY`, verified `LLM_PRICE_*` (see §4).
+2. Database:
 
 ```sql
 SELECT public.configure_llm_global_budget(
   <same_ceiling_micro_usd>,
   <same_or_updated_prior_spent_micro_usd>,
-  true   -- live_enabled on global row only when ready
+  true   -- live_enabled on global row
 );
 ```
 
-Both **env** `LLM_LIVE_ENABLED=true` **and** DB `live_enabled=true` are required for provider authorization.
+Redeploy after changing env vars. Provider authorization fails closed if either gate is off.
 
 ---
 
@@ -216,7 +222,7 @@ SELECT settled_micro_usd, reserved_micro_usd, uncertain_micro_usd, live_enabled
 FROM public.llm_global_budget WHERE budget_key = 'global';
 ```
 
-For routine judging demos, return to **`LLM_EXECUTION_MODE=mock`** and `LLM_LIVE_ENABLED=false`, and set DB `live_enabled=false`, unless judges must see live tokens.
+To **pause gateway spend** (maintenance), set `LLM_LIVE_ENABLED=false` and/or DB `live_enabled=false` and redeploy. Hackathon judging expects the public deployment to remain on **live** while judges evaluate real agent behavior.
 
 ---
 
@@ -227,44 +233,40 @@ For routine judging demos, return to **`LLM_EXECUTION_MODE=mock`** and `LLM_LIVE
 | Stop live spend immediately | Vercel: `LLM_LIVE_ENABLED=false`, redeploy |
 | DB kill switch | `configure_llm_global_budget(..., false)` for third arg |
 | Uncertain reservations | SQL: `mark_llm_provider_request_uncertain` (operator / support procedure) |
-| Abuse on demo init | Rotate `DEMO_INIT_API_KEY`; tighten `ALLOWED_APP_ORIGINS` |
+| Abuse on demo init | Optional: set or rotate `DEMO_INIT_API_KEY` (unset on current judging URL); tighten `ALLOWED_APP_ORIGINS` |
 | Workflow stuck | Leases expire (DB); check `workflow_execution_leases` for session |
 
 Vercel **Logs** → filter `/api/workflows` and `/api/recovery` for 5xx and `RATE_LIMITED`.
 
 ---
 
-## 12. Function runtime and plan limits
+## 12. Function runtime and duration limits
 
 - Workflow routes (`/api/workflows/booking/prepare`, `/api/workflows/[runId]/continue`, `/api/recovery/analyze`) run **synchronously** inside one serverless function (no background worker).
-- Local integration timings: single mock booking preparation often **6–9s**; recovery analyze can be **7s+** before cold-start overhead.
-- **Vercel Hobby** serverless default maximum duration is **10 seconds** for Node.js functions.
-- **Vercel Pro** allows `export const maxDuration` up to **60 seconds** on supported runtimes (Fluid Compute).
+- Local integration timings: booking preparation often **6–9s**; recovery analyze can be **7s+** before Vercel cold-start overhead.
+- **Maximum duration** depends on your **Vercel plan**, **Fluid Compute** project settings, and any **per-route** `maxDuration` exports. This repo does not ship duration overrides by default — consult current Vercel project limits rather than assuming a fixed cap.
+- If timeouts occur, operators adjust platform settings where permitted or monitor logs (`504` / function timeout).
 
-**Recommendation:** Use **Pro** (or confirm measured p95 &lt; 10s on Hobby with mock) before judging. For live LLM, Pro + route `maxDuration` is strongly recommended — add only after plan upgrade (not included in Phase 8 code by default).
-
-Node.js version: match Vercel project setting to **20.x** (aligned with `@types/node` ^20).
+Node.js version: match the Vercel project setting to the version in the dashboard (local dev references `@types/node` ^20).
 
 ---
 
 ## 13. Final submission checks
 
-- [ ] Public GitHub repo URL works (no secrets in tree or recent history per audit).
-- [ ] Public Vercel URL loads over HTTPS.
-- [ ] Mock workflows complete end-to-end for judges.
-- [ ] Live mode tested at least once if submission requires real LiteLLM (organizer rules).
-- [ ] README updated with live Vercel URL (operator edit).
-- [ ] `PHASE7_SECURITY_TESTS_ENABLED=false` on production.
-- [ ] LiteLLM budget headroom reserved for judging window.
-- [ ] Synthetic data disclaimer visible in product copy (`/how-it-works`, README).
+- [x] Public GitHub: https://github.com/dev-mudassir-ali/ServiceOps-AI (verify no secrets in tree).
+- [x] Public Vercel: https://service-ops-ai.vercel.app/
+- [ ] Live workflows complete end-to-end for each judging session (judge browser).
+- [x] Live mode tested on production — see [LIVE_PRODUCTION_VERIFICATION.md](./LIVE_PRODUCTION_VERIFICATION.md).
+- [x] README lists production URL and verified live metrics (linked).
+- [ ] `PHASE7_SECURITY_TESTS_ENABLED=false` on production (operator verify in Vercel).
+- [ ] LiteLLM budget headroom reserved for judging window (operator monitor).
+- [x] Synthetic data disclaimer in README and product copy (`/how-it-works`).
 
 ---
 
 ## Migration reference (single Supabase project)
 
-Apply in order — full list in [PHASE7_OPERATOR_VERIFICATION.md](./PHASE7_OPERATOR_VERIFICATION.md):
-
-`20251127000001` → … → `20251128100016`
+Use the **fifteen-step dependency-safe list** in [DATABASE.md](./DATABASE.md#migrations-dependency-safe-order). Do **not** skip `20261127000002_service_role_grants.sql` (step 2) or apply `supabase/test-fixtures/` in production.
 
 Post-apply:
 

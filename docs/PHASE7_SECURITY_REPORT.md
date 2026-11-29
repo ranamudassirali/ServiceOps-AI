@@ -14,14 +14,7 @@ Latest local run: **154 passed**, **7 skipped** (Phase 7 SQL not on remote + led
 
 ## Production migration order
 
-| # | File |
-|---|------|
-| 1 | `20251128100009_phase7_global_llm_controls.sql` |
-| 2 | `20251128100010_phase7_recovery_production_hardening.sql` |
-| 3 | `20251128100011_phase7_workflow_leases_budget_fix.sql` |
-| 4 | `20251128100012_phase7_session_integrity.sql` |
-| 5 | `20251128100014_phase7_schedule_locks.sql` |
-| 6 | `20251128100015_phase7_atomic_workflow_persistence.sql` |
+Full stack (Phases 2–7): **fifteen steps** in [DATABASE.md](./DATABASE.md#migrations-dependency-safe-order). Phase 7-only delta (when 000001–000008 already applied): steps **9–15** in that table.
 
 Test fixtures: `supabase/test-fixtures/` (optional, not in production order).
 

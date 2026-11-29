@@ -16,7 +16,17 @@
 | Triage | Service code, urgency, safety flags | Haiku | policies, service details |
 | Supervisor | Validate proposal vs catalogue and constraints | Sonnet | quote, validate booking, slots, technicians |
 
-**Not in Phase 3 runtime:** Communication agent, Recovery agent, `createBooking`, `createCustomer`.
+**Not in booking runtime:** Communication agent, `createCustomer` (customer creation uses deterministic tools where needed).
+
+## LLM agents — Workflow B (Phase 5 implemented)
+
+| Agent | Model | Responsibility | Tools |
+|-------|-------|----------------|-------|
+| Impact analysis | Haiku | Summarize grounded disruption impact (counts, value at risk) | Impact allowlist via tool bridge |
+| Recovery planner | Sonnet | Compare deterministic strategy metrics; recommend strategy id | Recovery planner allowlist |
+| Recovery supervisor | Sonnet | Narrate deterministic validation outcome | Supervisor allowlist |
+
+Strategy **candidates** and **`apply_recovery_plan_transactional`** are deterministic; LLMs do not invent slot assignments.
 
 ## Orchestration
 
@@ -45,5 +55,5 @@ Supervisor `reject` triggers replan up to **2** attempts within the same LLM req
 | Legacy TS `createBooking` (non-atomic) | Superseded by RPC for customer confirm |
 | Transactional `apply_recovery_plan_transactional` RPC | **Phase 5 implemented** (apply migration) |
 | Legacy TS `applyRecoveryPlan` | RPC-first with non-atomic fallback |
-| Recovery agents (impact / planner / supervisor) | **Phase 5 implemented** (mock default) |
+| Recovery agents (impact / planner / supervisor) | **Phase 5 implemented** (live on judging deploy; mock in Vitest) |
 | Communication agent | Planned Phase 6 |

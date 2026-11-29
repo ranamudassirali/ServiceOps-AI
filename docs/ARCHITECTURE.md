@@ -66,7 +66,7 @@ Customer request
   → awaiting_confirmation | escalated | failed
 ```
 
-Phase 3 does **not** call `createBooking` — proposals are explicitly not booked yet.
+Phase 4+ books via **`confirm_workflow_booking`** RPC after customer confirmation (no LLM on confirm).
 
 ## Budget and rate limits
 
@@ -97,4 +97,5 @@ Supabase schema, demo sessions, deterministic tools, RLS, Texas Comfort seed.
 
 ## Known debt
 
-- `createBooking` / `applyRecoveryPlan` transactional RPCs — before Phases 4–5 execution.
+- Legacy TS helpers may still exist for tests; production path uses **`confirm_workflow_booking`** and **`apply_recovery_plan_transactional`** RPCs.
+- Long synchronous workflow routes — duration bounded by Vercel plan, Fluid Compute, and optional per-route `maxDuration` (not configured in-repo by default).

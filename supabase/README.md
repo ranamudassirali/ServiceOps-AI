@@ -10,14 +10,13 @@ Create a Supabase project (free tier is fine). Copy:
 - `service_role` secret → `SUPABASE_SERVICE_ROLE_KEY` (server-only, Vercel + `.env.local`)
 - `anon` key → `SUPABASE_ANON_KEY` (optional for Phase 2; server uses service role)
 
-## 2. Apply migrations (manual, in order)
+## 2. Apply migrations (manual, dependency-safe order)
 
-Open **SQL Editor** in the Supabase dashboard and run each script **in order**:
+Open **SQL Editor** and run migrations in the **numbered order** in [docs/DATABASE.md](../docs/DATABASE.md#migrations-dependency-safe-order). Do **not** assume alphabetical order is correct: `20261127000002_service_role_grants.sql` must run **right after** `20251127000001_initial_schema.sql` (grants are easy to miss because of the `2026` filename prefix).
 
-1. `supabase/migrations/20251127000001_initial_schema.sql` — tables, constraints, RLS, triggers.
-2. `supabase/migrations/20261127000002_service_role_grants.sql` — `USAGE` on `public` and `SELECT/INSERT/UPDATE/DELETE` on all **18 application tables** for **`service_role` only**.
+Without the grants migration, the service role key can return `permission denied for table demo_sessions`.
 
-Without step 2, the service role key can still return `permission denied for table demo_sessions` because tables created in the SQL editor do not automatically grant privileges to `service_role`.
+Do **not** apply `supabase/test-fixtures/` on production unless you are running optional integration probes.
 
 No grants are given to `anon` or `authenticated`. The Next.js server uses the service role (bypasses RLS).
 

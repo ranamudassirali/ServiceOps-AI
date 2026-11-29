@@ -49,12 +49,40 @@ RLS is **enabled** on all application tables with **no** anon/authenticated poli
 - **Booking:** `createBooking` validates constraints, then inserts with `idempotency_key`; duplicate keys return the existing row. Overlaps are blocked by exclusion constraint `appointments_no_overlap_active`.
 - **Recovery:** `generateRecoveryCandidates` writes a `recovery_plans` row; `applyRecoveryPlan` requires an `approvals` row with `status = approved` and re-validates conflicts before per-appointment updates.
 
-## Migrations (apply in order)
+## Migrations (dependency-safe order)
 
-1. `supabase/migrations/20251127000001_initial_schema.sql`
-2. `supabase/migrations/20261127000002_service_role_grants.sql` — required for server `service_role` DML; **no** privileges for `anon` / `authenticated`
+**Do not** rely on lexicographic filename sort alone. The grants file `20261127000002_service_role_grants.sql` uses a **2026** prefix and must be applied **immediately after** the initial schema — not skipped when following “through `20251128100016`” wording.
 
-See `supabase/README.md` for SQL Editor instructions.
+Run each file in **Supabase → SQL Editor** in this **exact** order (all paths under `supabase/migrations/`):
+
+| Step | File |
+|-----:|------|
+| 1 | `20251127000001_initial_schema.sql` |
+| 2 | `20261127000002_service_role_grants.sql` — `service_role` DML grants (no `anon` / `authenticated`) |
+| 3 | `20251127100003_phase3_workflow_statuses.sql` |
+| 4 | `20251127100004_phase4_transactional_booking.sql` |
+| 5 | `20251127100005_phase4_booking_rpc_hardening.sql` |
+| 6 | `20251128100006_phase5_transactional_recovery.sql` |
+| 7 | `20251128100007_phase5_recovery_rpc_hardening.sql` |
+| 8 | `20251128100008_phase5_recovery_error_classification.sql` |
+| 9 | `20251128100009_phase7_global_llm_controls.sql` |
+| 10 | `20251128100010_phase7_recovery_production_hardening.sql` |
+| 11 | `20251128100011_phase7_workflow_leases_budget_fix.sql` |
+| 12 | `20251128100012_phase7_session_integrity.sql` |
+| 13 | `20251128100014_phase7_schedule_locks.sql` |
+| 14 | `20251128100015_phase7_atomic_workflow_persistence.sql` |
+| 15 | `20251128100016_phase7_integration_test_budget.sql` — production RPC signatures + isolated `phase7_integration_test` budget row (does not configure judging ledger) |
+
+**Not for production install:** `supabase/test-fixtures/` (optional probes; see `supabase/test-fixtures/README.md`).
+
+Post-apply (Phase 7):
+
+```sql
+SELECT public.preflight_phase7_session_integrity();
+-- Expect INTEGRITY_OK
+```
+
+See `supabase/README.md` for SQL Editor workflow.
 
 ## Privileges
 

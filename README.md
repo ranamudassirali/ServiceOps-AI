@@ -2,81 +2,258 @@
 
 **Understand. Plan. Act. Recover.**
 
-Autonomous operations command center for US field service businesses (HVAC first). Built for **SSI Agent-A-Thon 2026**.
+Autonomous operations command center for US field service businesses (HVAC first). Built for **[SSI Agent-A-Thon 2026](docs/HACKATHON_RULES.md)**.
 
-**Live deployment:** *Not deployed yet — operator will add the public Vercel URL after Phase 8.*
+| | |
+|---|---|
+| **Live app** | https://service-ops-ai.vercel.app/ |
+| **Source** | https://github.com/dev-mudassir-ali/ServiceOps-AI |
+| **Verified live runs** | [docs/LIVE_PRODUCTION_VERIFICATION.md](docs/LIVE_PRODUCTION_VERIFICATION.md) (2026-11-29) |
+| **Judging execution** | Public production uses **live** LiteLLM (`LLM_EXECUTION_MODE=live`, `LLM_LIVE_ENABLED=true`) with DB budget + Phase 7 security controls |
+
+**Mock mode** remains the default for **local development and automated tests** (no gateway spend).
+
+---
+
+## Project overview
+
+ServiceOps AI combines **multi-agent LLM planning** with **deterministic business tools** and **human approval gates** so a small HVAC operator can book service confidently and **recover the dispatch board** when a technician drops offline. Judges see **agent summaries and tool evidence** in Mission Control — not chain-of-thought.
+
+All operational data is **synthetic** (Texas Comfort HVAC). Notifications are **simulated** (database outbox only).
+
+---
 
 ## Business problem
 
-Small and mid-size HVAC companies lose revenue and customer trust when dispatch is reactive: booking intake is manual, schedule changes cascade, and recovery after technician disruption is slow. ServiceOps AI coordinates **multi-agent planning**, **deterministic business tools**, and **supervised execution** so operators can book service confidently and **recover schedules autonomously** when a tech goes offline.
+Field service SMBs lose margin and trust when operations are reactive: intake is manual, pricing and slots are inconsistent, and one unavailable tech cascades into missed appointments. ServiceOps AI automates **structured intake and triage**, **supervised booking proposals**, and **strategy-based schedule recovery** with **transactional** database commits.
 
-## What makes recovery unique
+---
 
-When a technician disruption hits (e.g. Marcus Rivera offline), the system:
+## Solution
 
-1. Computes **business impact** (appointments at risk, preserved value, delay).
-2. Generates **candidate recovery strategies** (deterministic, explainable).
-3. Runs **Recovery + Supervisor agents** with tool evidence.
-4. Requires **manager approval**, then applies **`apply_recovery_plan_transactional`** — atomic reschedule with schedule locks and idempotency.
+1. **Workflow A — Booking:** Natural-language request → planner / intake / triage agents → deterministic quote and slot assembly → supervisor validation → **customer confirmation** → atomic booking RPC.
+2. **Workflow B — Recovery:** Disruption report (e.g. Marcus Rivera offline) → grounded impact and **three competing strategies** → recovery planner + supervisor → **manager approval** → atomic recovery RPC → Business Impact metrics.
 
-Synthetic demo metrics only (not real revenue).
+---
 
-## Workflows
+## Core features
 
-| Workflow | Flow |
-|----------|------|
-| **A — Booking** | Customer request → Planner → Intake → Triage → pricing/scheduling tools → Supervisor → customer confirmation → `confirm_workflow_booking` RPC |
-| **B — Recovery** | Disruption → impact → strategy candidates → Recovery planner → Supervisor → manager approval → transactional recovery → Business Impact |
+- **Service Desk** — AC diagnostic and custom booking scenarios with clarification branches
+- **Dispatch Board** — session-scoped appointments after confirm
+- **Recovery Center** — one-click Marcus preset, strategy comparison, approve & apply
+- **Mission Control** — per-run agent steps, tool attempts, execution mode (mock vs live)
+- **Business Impact** — recovery KPIs tied to a workflow run ID (no fabricated charts)
+- **How It Works** — judge-facing agent and tool narrative
+- **Phase 7 controls** — API rate limits, workflow leases, CSRF/origin checks, global LiteLLM budget ledger
+
+---
 
 ## Architecture
 
-```
-Browser (Service Desk, Recovery Center, Mission Control)
-    → Next.js Route Handlers (/api/*)
-    → TypeScript orchestrators (booking + recovery)
-    → Agent tool loop (mock | live LiteLLM)
-    → Deterministic tools (pricing, slots, eligibility, RPCs)
-    → Supabase PostgreSQL (sessions, workflows, ledger, leases)
+```mermaid
+flowchart TB
+  subgraph client [Browser]
+    SD[Service Desk]
+    RC[Recovery Center]
+    MC[Mission Control]
+    BI[Business Impact]
+  end
+
+  subgraph vercel [Next.js 16 on Vercel]
+    API["Route handlers /api/*"]
+    ORCH["TypeScript orchestrators<br/>booking-preparation · recovery"]
+    LOOP["Agent tool loop<br/>mock | live LiteLLM"]
+    REG["Deterministic tool registry<br/>pricing · slots · eligibility"]
+  end
+
+  subgraph data [Supabase PostgreSQL]
+    WR[workflow_runs · agent_steps · tool_executions]
+    OPS[appointments · disruptions · recovery_plans]
+    SEC[llm_global_budget · leases · rate buckets]
+    RPC["confirm_workflow_booking<br/>apply_recovery_plan_transactional"]
+  end
+
+  SD --> API
+  RC --> API
+  MC --> API
+  BI --> API
+  API --> ORCH
+  ORCH --> LOOP
+  LOOP --> REG
+  ORCH --> REG
+  REG --> RPC
+  LOOP --> WR
+  RPC --> OPS
+  API --> SEC
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/AGENTS.md](docs/AGENTS.md).
+**Orchestration note:** Agent **roles** (Planner, Intake, etc.) are steps in a single serverless invocation. They are not separate long-running microservices.
+
+Deeper reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/AGENTS.md](docs/AGENTS.md) · [docs/DATABASE.md](docs/DATABASE.md).
+
+---
+
+## Agent responsibilities (actual runtime)
+
+### Workflow A — Booking
+
+| Agent | Model (default) | Responsibility | Tool access |
+|-------|-----------------|----------------|---------------|
+| Planner | Sonnet | Plan steps, clarification flags | Policies, service area, catalogue |
+| Customer Intake | Haiku | Extract identity, address, problem | `findCustomer`, `validateServiceArea` |
+| Triage | Haiku | Service code, urgency, safety | Policies, service details |
+| Supervisor | Sonnet | Validate proposal vs constraints | Quote, validate booking, slots, technicians |
+
+**After agents:** the orchestrator calls registry tools directly for proposal assembly (pricing/slots) — those calls are **not** always initiated by the LLM.
+
+### Workflow B — Recovery
+
+| Agent | Model (default) | Responsibility |
+|-------|-----------------|----------------|
+| Impact analysis | Haiku | Summarize **grounded** risk counts from deterministic impact tools |
+| Recovery planner | Sonnet | Compare strategy metrics, recommend strategy id |
+| Recovery supervisor | Sonnet | Narrate deterministic validation outcome |
+
+**Authoritative logic:** strategy generation, conflict checks, and RPC apply are **deterministic**; LLM outputs are Zod-validated JSON.
+
+---
+
+## Workflows (summary)
+
+| Workflow | Human gates | Transaction boundary |
+|----------|-------------|----------------------|
+| **A — Booking** | Customer **Confirm** / Decline on proposal | `confirm_workflow_booking` — appointment + notification outbox + workflow complete |
+| **B — Recovery** | Manager **Approve** or Reject | `apply_recovery_plan_transactional` — schedule advisory lock, ordered row locks, reassignment + recovery notifications |
+
+---
 
 ## Technology stack
 
-Next.js 16 App Router · TypeScript (strict) · Tailwind · Shadcn · Supabase · Zod · OpenAI SDK (LiteLLM-compatible) · Vitest · Vercel.
+| Layer | Choice |
+|-------|--------|
+| App | Next.js **16.4.6** App Router, React 19, TypeScript strict |
+| UI | Tailwind 4, Shadcn / Base UI |
+| Data | Supabase PostgreSQL, server-only service role |
+| Validation | Zod 4 |
+| LLM | OpenAI SDK → SSI **LiteLLM** gateway (`claude-sonnet-5-5`, `claude-haiku`) |
+| Orchestration | Custom TypeScript workflows (no LangGraph / Redis / Celery) |
+| Tests | Vitest |
+| Hosting | Vercel (Fluid Compute Node) |
+
+---
+
+## Security and budget protections
+
+- **Secrets server-only** — `SUPABASE_SERVICE_ROLE_KEY`, `LITELLM_API_KEY`, `DEMO_INIT_API_KEY` never in client bundles or `NEXT_PUBLIC_*`
+- **Demo session** — HttpOnly cookie; mutations do not trust client-supplied session IDs
+- **Production fail-closed** — Phase 7 security RPCs required when `SECURITY_STRICT=true` (Vercel production)
+- **Abuse** — durable API rate buckets, workflow execution leases, allowed origins / CSRF on mutations
+- **LLM spend** — `authorize_llm_provider_request` / `settle_llm_provider_request` against `llm_global_budget`; live requires **both** `LLM_LIVE_ENABLED=true` and DB `live_enabled`
+- **No silent mock fallback** on live provider failures
+
+Details: [docs/PHASE7_SECURITY_REPORT.md](docs/PHASE7_SECURITY_REPORT.md) · [docs/PHASE7_OPERATOR_VERIFICATION.md](docs/PHASE7_OPERATOR_VERIFICATION.md).
+
+---
+
+## Synthetic dataset
+
+- Business: **Texas Comfort HVAC** (fictional)
+- ~30 customers, 12 technicians, catalogue services (e.g. **AC_DIAG**), America/Chicago business timezone
+- Seeded per **demo session**; reset re-scopes data to the current cookie session
+
+---
 
 ## Local setup
 
 ```bash
+git clone https://github.com/dev-mudassir-ali/ServiceOps-AI.git
+cd ServiceOps-AI
 npm install
-cp .env.example .env.local   # secrets only in .env.local — never commit
+cp .env.example .env.local   # never commit .env.local
 ```
 
-Apply all SQL migrations under `supabase/migrations/` to your Supabase project (in filename order). See [docs/DATABASE.md](docs/DATABASE.md) and [docs/PHASE7_OPERATOR_VERIFICATION.md](docs/PHASE7_OPERATOR_VERIFICATION.md).
+1. Create a Supabase project and apply migrations using the **dependency-safe fifteen-step list** in [docs/DATABASE.md](docs/DATABASE.md#migrations-dependency-safe-order) (includes `20261127000002_service_role_grants.sql` after the initial schema — not optional).
+2. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`.
+3. Local dev: keep `LLM_EXECUTION_MODE=mock` (default in `.env.example`) unless you intentionally enable live + budget SQL.
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Use **Service Desk** for Workflow A and **Recovery Center** for Workflow B. **Mission Control** shows agent steps and tool traces.
+Open http://localhost:3000 — **Service Desk** (Workflow A), **Recovery Center** (Workflow B), **Mission Control** for evidence.
 
-## Environment configuration
+---
 
-Copy from `.env.example`. Full inventory and production values are in [docs/PHASE8_DEPLOYMENT_GUIDE.md](docs/PHASE8_DEPLOYMENT_GUIDE.md).
+## Deployment (operator)
 
-| Variable | Required (prod) | Visibility |
-|----------|-----------------|------------|
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server only |
-| `LLM_EXECUTION_MODE` | Yes (`mock` initially) | Server only |
-| `LLM_LIVE_ENABLED` | Yes (`false` initially) | Server only |
-| `SECURITY_STRICT` | Yes (`true` on Vercel) | Server only |
-| `ALLOW_LOCAL_SECURITY_BYPASS` | Yes (`false` on Vercel) | Server only |
-| `PHASE7_SECURITY_TESTS_ENABLED` | Yes (`false` on Vercel) | Server only |
-| `DEMO_INIT_API_KEY` | Recommended (public demo) | Server only |
-| `ALLOWED_APP_ORIGINS`, `NEXT_PUBLIC_APP_URL` | Recommended | Public URL in `NEXT_PUBLIC_*` |
-| `LITELLM_*`, `LLM_PRICE_*` | Only when enabling live | Server only |
+Public GitHub + Vercel import, Phase 7 migrations, global budget SQL, and live LiteLLM env for hackathon judging.
 
-`SUPABASE_ANON_KEY` is optional (integration tests only; app uses service role server-side).
+Full checklist: [docs/PHASE8_DEPLOYMENT_GUIDE.md](docs/PHASE8_DEPLOYMENT_GUIDE.md).
+
+| Variable (production — current judging deploy) | Value |
+|------------------------------------------------|-------|
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase project |
+| `LLM_EXECUTION_MODE` / `LLM_LIVE_ENABLED` | `live` / `true` (with `LITELLM_API_KEY`, verified `LLM_PRICE_*`, and DB `live_enabled`) |
+| `SECURITY_STRICT` | `true` |
+| `ALLOW_LOCAL_SECURITY_BYPASS` | `false` |
+| `PHASE7_SECURITY_TESTS_ENABLED` | `false` |
+| `DEMO_INIT_API_KEY` | **Unset** on public judging deploy — judges init without a secret (optional operator hardening: set key + share `x-demo-init-key` only with trusted parties) |
+| `NEXT_PUBLIC_APP_URL`, `ALLOWED_APP_ORIGINS` | https://service-ops-ai.vercel.app |
+
+---
+
+## Judge demo walkthrough
+
+Use the **public deployment** in one browser session so workflow IDs stay visible to you.
+
+1. Open https://service-ops-ai.vercel.app/ → **Overview** → **Initialize demo session** (no key required on the current public deployment).
+2. **Service Desk** → run built-in **AC diagnostic** booking scenario → wait for proposal → **Confirm** when satisfied.
+3. **Dispatch Board** — verify new appointment.
+4. **Mission Control** — paste the booking **workflow run ID**; inspect agent steps, tool attempts, execution mode.
+5. **Recovery Center** → **One-click: Marcus Rivera** unavailable → **Start recovery analysis**.
+6. Compare **three strategies** → note recommendation → **Approve & apply** (manager gate).
+7. **Mission Control** — paste recovery run ID; inspect timeline.
+8. **Business Impact** — enter the **recovery workflow run ID** if not pre-filled → **Load metrics** (scheduled value at risk ≠ revenue).
+
+**Session scope:** Run IDs from another visitor’s session **cannot** be loaded — evidence is isolated per demo cookie.
+
+**Execution mode:** Mission Control should show **`live`** on the public deployment. Verified metrics and costs: [docs/LIVE_PRODUCTION_VERIFICATION.md](docs/LIVE_PRODUCTION_VERIFICATION.md) (example IDs: booking `9053f6ee-5822-499e-a8df-ff27b2ba06c4`, recovery `705fedd3-e2b2-487f-a728-e8f9d75d5473`).
+
+---
+
+## Verified production highlights (2026-11-29)
+
+Condensed from live smoke — full tables and limitations in [docs/LIVE_PRODUCTION_VERIFICATION.md](docs/LIVE_PRODUCTION_VERIFICATION.md).
+
+| Run | Highlight |
+|-----|-----------|
+| Booking live | AC_DIAG **$89**, 21 recorded business tool execution attempts (18 ok, 3 failed then successful follow-ups), customer confirm, transactional commit |
+| Recovery live | Customer First strategy, 9 affected / 7 recovered, 66.3% value preservation, manager approve + RPC apply |
+| Spend snapshot | ~**$0.053** observed provider total incl. gateway tests; ledger settled **$0.065**; no uncertain/reserved balance at snapshot |
+
+**Last automated local verification (not re-run for this README edit):** 162 tests passed, 3 skipped; typecheck, lint (3 unused warnings), build passed.
+
+---
+
+## Known limitations and roadmap
+
+### Limitations
+
+- Workflows run **synchronously** in one serverless request; wall-clock limits depend on your **Vercel plan**, **Fluid Compute** settings, and any **per-route** `maxDuration` configuration (this repo does not ship `vercel.json` or route duration exports by default)
+- No background workers; lease expiry bounds stuck runs
+- **Simulated** notifications only
+- Recovery may leave **unresolved** appointments; **customer timing consent** beyond manager approval is a **remaining product consideration**
+- **Scheduled value** metrics are catalogue-based, not collected revenue
+- **Not claimed:** exhaustive concurrency testing or full rollback verification
+
+### Roadmap
+
+- Explicit customer reschedule consent / comms templates
+- Optional per-route `maxDuration` if operators measure timeouts on their Vercel plan
+- Communication agent for outbound message drafting (still simulated send)
+- Deeper CRM / voice integrations (out of hackathon v1 scope)
+
+---
 
 ## Testing
 
@@ -87,60 +264,25 @@ npm run test
 npm run build
 ```
 
-Integration tests use `.env.local` when present; Vitest forces `LLM_EXECUTION_MODE=mock` and `LLM_LIVE_ENABLED=false` in `tests/setup/load-env.ts`. See [docs/TESTING.md](docs/TESTING.md).
+Integration tests load `.env.local` when present; Vitest forces mock LLM in `tests/setup/load-env.ts`. See [docs/TESTING.md](docs/TESTING.md).
+
+---
 
 ## Mock vs live execution
 
-| Mode | Configuration | Behavior |
-|------|---------------|----------|
-| **Mock** (default) | `LLM_EXECUTION_MODE=mock` | Deterministic fixtures in `src/lib/llm/mock-provider.ts`; UI shows simulated execution |
-| **Live** | `LLM_EXECUTION_MODE=live` + `LLM_LIVE_ENABLED=true` + gateway key + verified `LLM_PRICE_*` + DB budget `live_enabled` | Real SSI LiteLLM calls; failures do **not** fall back to mock |
+| Mode | Where | Configuration | Behavior |
+|------|--------|---------------|----------|
+| **Mock** | Local dev, Vitest | `LLM_EXECUTION_MODE=mock` (default in `.env.example`) | Fixtures in `src/lib/llm/mock-provider.ts`; UI shows simulated execution |
+| **Live** | **Public judging deployment** | `LLM_EXECUTION_MODE=live` + `LLM_LIVE_ENABLED=true` + gateway key + `LLM_PRICE_*` + DB `live_enabled` | Real LiteLLM calls; failures do **not** fall back to mock |
 
-Initial public deployment should stay on **mock** until the operator completes budget and smoke steps in the deployment guide.
+---
 
-## Security boundaries
-
-- Service role and LiteLLM credentials are **server-only** (`src/lib/db/client.ts`, route handlers).
-- Demo identity is an **HttpOnly** cookie; mutations do not trust client-supplied session IDs.
-- Phase 7 **durable** controls: API rate limits, workflow leases, CSRF/origin checks, global LLM ledger (when migrations applied).
-- Production (`NODE_ENV=production`) **fails closed** if security RPCs are missing unless explicitly bypassed (bypass is disabled on Vercel).
-
-## Synthetic data
-
-All operational data is **synthetic** (Texas Comfort HVAC seed). No SSI or real customer data.
-
-## Demo walkthrough (mock, for judges)
-
-1. Landing → open console / **Overview**.
-2. **Service Desk** → initialize session (if prompted, use demo init key in production) → run a booking scenario → confirm when proposal is ready → check **Dispatch Board**.
-3. **Recovery Center** → **One-click: Marcus Rivera** → Start recovery analysis → **Approve & apply**.
-4. **Business Impact** and **Mission Control** (workflow run id) for evidence.
-5. **How It Works** for agent/tool narrative.
-
-## Known limitations
-
-- Synchronous workflow routes run entirely inside one serverless invocation; long **live** runs may need Vercel Pro duration limits (see deployment guide).
-- No background workers; leases time-bound in the database.
-- `SUPABASE_ANON_KEY` is not used by the production app path.
-- Global LiteLLM budget must be configured manually in SQL before live judging spend.
-- Post–Phase 7 **deployed** live smoke not yet recorded (operator task after Vercel).
-
-## Scripts
-
-| Command | Purpose |
-|---------|---------|
-| `npm run dev` | Development server |
-| `npm run build` | Production build |
-| `npm run start` | Production server locally |
-| `npm run lint` | ESLint |
-| `npm run typecheck` | TypeScript strict |
-| `npm run test` | Vitest |
-
-## Documentation
+## Documentation index
 
 | Doc | Topic |
 |-----|--------|
-| [docs/PHASE8_DEPLOYMENT_GUIDE.md](docs/PHASE8_DEPLOYMENT_GUIDE.md) | GitHub, Vercel, env, budget, smoke tests |
+| [docs/LIVE_PRODUCTION_VERIFICATION.md](docs/LIVE_PRODUCTION_VERIFICATION.md) | Verified live metrics, costs, limitations |
+| [docs/PHASE8_DEPLOYMENT_GUIDE.md](docs/PHASE8_DEPLOYMENT_GUIDE.md) | GitHub, Vercel, env, budget, smoke |
 | [docs/PHASE8_IMPLEMENTATION_REPORT.md](docs/PHASE8_IMPLEMENTATION_REPORT.md) | Phase 8 readiness report |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Phased delivery status |
 | [docs/PHASE7_OPERATOR_VERIFICATION.md](docs/PHASE7_OPERATOR_VERIFICATION.md) | Migrations & budget SQL |
@@ -148,10 +290,14 @@ All operational data is **synthetic** (Texas Comfort HVAC seed). No SSI or real 
 | [docs/PRD.md](docs/PRD.md) | Product requirements |
 | [docs/HACKATHON_RULES.md](docs/HACKATHON_RULES.md) | Organizer constraints |
 
+---
+
 ## Security
 
-Never commit `.env*` except `.env.example`. Do not expose `SUPABASE_SERVICE_ROLE_KEY` or `LITELLM_API_KEY` in client code or `NEXT_PUBLIC_*` variables.
+Never commit `.env*` except `.env.example`. Do not expose `SUPABASE_SERVICE_ROLE_KEY` or `LITELLM_API_KEY` in client code or public env vars.
+
+---
 
 ## License
 
-Hackathon submission — confirm license before public reuse.
+Hackathon submission — confirm license before public reuse outside the event.
