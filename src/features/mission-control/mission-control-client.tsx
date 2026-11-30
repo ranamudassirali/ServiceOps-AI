@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { Copy } from "lucide-react";
+import { buildRecoveryImpactHref } from "@/features/impact/business-impact-loading";
 
 import {
   buildPipelineEvents,
@@ -305,10 +307,17 @@ export function MissionControlClient() {
               </div>
               <WorkflowTimeline nodes={statusPayload.workflowType === "recovery" ? RECOVERY_WORKFLOW_MAP : BOOKING_WORKFLOW_MAP} />
               {statusPayload.workflowType === "recovery" && statusPayload.impact ? (
-                <p className="text-sm text-muted-foreground">
-                  Disruption exposure: <strong>{statusPayload.impact.affectedCount}</strong> appointments ·{" "}
-                  {formatUsd(statusPayload.impact.scheduledValueAtRiskCents)} scheduled booking value at risk
-                </p>
+                <div className="space-y-2 text-sm text-muted-foreground">
+                  <p>
+                    Disruption exposure: <strong>{statusPayload.impact.affectedCount}</strong> appointments ·{" "}
+                    {formatUsd(statusPayload.impact.scheduledValueAtRiskCents)} scheduled booking value at risk
+                  </p>
+                  {runId ? (
+                    <Link href={buildRecoveryImpactHref(runId)} className="font-medium text-primary hover:underline">
+                      View Business Impact metrics
+                    </Link>
+                  ) : null}
+                </div>
               ) : null}
             </CardContent>
           </Card>

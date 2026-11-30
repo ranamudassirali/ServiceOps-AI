@@ -1,4 +1,7 @@
+import { Suspense } from "react";
+
 import { PageHeader } from "@/components/design-system/page-header";
+import { LoadingSkeleton } from "@/components/design-system/loading-skeleton";
 import { BusinessImpactClient } from "@/features/impact/business-impact-client";
 
 export default function BusinessImpactPage() {
@@ -8,7 +11,9 @@ export default function BusinessImpactPage() {
         title="Business Impact"
         description="Operational analytics grounded in recovery plan assignments. Metrics reflect scheduled booking value, not collected revenue."
       />
-      <BusinessImpactClient />
+      <Suspense fallback={<LoadingSkeleton rows={4} />}>
+        <BusinessImpactClient />
+      </Suspense>
     </div>
   );
 }

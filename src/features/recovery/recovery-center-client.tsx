@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { buildRecoveryImpactHref } from "@/features/impact/business-impact-loading";
 import { SectionHeader } from "@/components/design-system/section-header";
 import { StrategyCard } from "@/components/design-system/strategy-card";
 import { ErrorState } from "@/components/design-system/error-state";
@@ -377,9 +378,7 @@ export function RecoveryCenterClient() {
               ) : null}
               {runId ? (
                 <Link
-                  href={`/impact?runId=${encodeURIComponent(runId)}`}
-                  className="text-sm font-medium text-primary hover:underline"
-                >
+                  href={buildRecoveryImpactHref(runId)} className="text-sm font-medium text-primary hover:underline">
                   Business Impact
                 </Link>
               ) : null}
@@ -497,9 +496,17 @@ export function RecoveryCenterClient() {
         {runId && (
           <p className="text-xs">
             Workflow run: <code>{runId}</code>{" "}
-            <Link href={`/mission-control?runId=${encodeURIComponent(runId)}`} className="underline">
+                        <Link href={`/mission-control?runId=${encodeURIComponent(runId)}`} className="underline">
               Mission Control
             </Link>
+            {workflowStatus === "completed" ? (
+              <>
+                {" · "}
+                <Link href={buildRecoveryImpactHref(runId)} className="underline">
+                  Business Impact
+                </Link>
+              </>
+            ) : null}
           </p>
         )}
         </CardContent>

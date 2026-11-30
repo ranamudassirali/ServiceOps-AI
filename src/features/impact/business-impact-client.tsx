@@ -1,49 +1,131 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/design-system/empty-state";
 import { ErrorState } from "@/components/design-system/error-state";
 import { MetricCard } from "@/components/design-system/metric-card";
+import {
+  fetchRecoveryImpactMetrics,
+  shouldSkipImpactFetch,
+  type RecoveryImpactPayload,
+} from "@/features/impact/business-impact-loading";
 import { formatUsdFromCents } from "@/lib/format/money";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
-type ImpactPayload = {
-  mode?: string;
-  workflowStatus?: string;
-  proposedMetrics?: Record<string, number>;
-  appliedMetrics?: Record<string, number>;
-};
-
-function readRunIdFromUrl(): string {
-  if (typeof window === "undefined") return "";
-  return new URLSearchParams(window.location.search).get("runId") ?? "";
+/** Remount when URL runId changes so input state matches navigation without effect sync. */
+export function BusinessImpactClient() {
+  const searchParams = useSearchParams();
+  const urlRunId = searchParams.get("runId")?.trim() ?? "";
+  return <BusinessImpactClientBody key={urlRunId || "__empty__"} urlRunId={urlRunId} />;
 }
 
-export function BusinessImpactClient() {
-  const [runId, setRunId] = useState(readRunIdFromUrl);
-  const [data, setData] = useState<ImpactPayload | null>(null);
+function BusinessImpactClientBody({ urlRunId }: { urlRunId: string }) {
+  const [runId, setRunId] = useState(urlRunId);
+  const [data, setData] = useState<RecoveryImpactPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!runId.trim()) return;
+  const inflightRef = useRef<string | null>(null);
+  const loadedIdRef = useRef<string | null>(null);
+  const requestGenRef = useRef(0);
+
+  const load = useCallback(async (targetId: string, force = false) => {
+    const trimmed = targetId.trim();
+    if (
+      shouldSkipImpactFetch({
+        runId: trimmed,
+        inflightId: inflightRef.current,
+        loadedId: loadedIdRef.current,
+        force,
+      })
+    ) {
+      return;
+    }
+
+    const generation = ++requestGenRef.current;
+    inflightRef.current = trimmed;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/recovery/impact?workflowRunId=${encodeURIComponent(runId)}`);
-      const json = (await res.json()) as ImpactPayload & { message?: string };
-      if (!res.ok) throw new Error(json.message ?? "Load failed");
+      const json = await fetchRecoveryImpactMetrics(trimmed);
+      if (generation !== requestGenRef.current) return;
       setData(json);
+      loadedIdRef.current = trimmed;
     } catch (e) {
+      if (generation !== requestGenRef.current) return;
       setData(null);
+      loadedIdRef.current = null;
       setError(e instanceof Error ? e.message : "Load failed");
     } finally {
-      setLoading(false);
+      if (generation === requestGenRef.current) {
+        setLoading(false);
+        if (inflightRef.current === trimmed) {
+          inflightRef.current = null;
+        }
+      }
     }
-  }, [runId]);
+  }, []);
+
+  useEffect(() => {
+    const trimmed = urlRunId.trim();
+    if (!trimmed) return;
+    if (
+      shouldSkipImpactFetch({
+        runId: trimmed,
+        inflightId: inflightRef.current,
+        loadedId: loadedIdRef.current,
+        force: false,
+      })
+    ) {
+      return;
+    }
+
+    const generation = ++requestGenRef.current;
+    inflightRef.current = trimmed;
+    const controller = new AbortController();
+    let cancelled = false;
+
+    void fetchRecoveryImpactMetrics(trimmed, controller.signal)
+      .then((json) => {
+        if (cancelled || generation !== requestGenRef.current) return;
+        setData(json);
+        setError(null);
+        loadedIdRef.current = trimmed;
+      })
+      .catch((e) => {
+        if (cancelled || generation !== requestGenRef.current) return;
+        if (e instanceof Error && e.name === "AbortError") return;
+        setData(null);
+        loadedIdRef.current = null;
+        setError(e instanceof Error ? e.message : "Load failed");
+      })
+      .finally(() => {
+        if (cancelled || generation !== requestGenRef.current) return;
+        setLoading(false);
+        if (inflightRef.current === trimmed) {
+          inflightRef.current = null;
+        }
+      });
+
+    queueMicrotask(() => {
+      if (cancelled || generation !== requestGenRef.current) return;
+      setLoading(true);
+      setError(null);
+    });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      requestGenRef.current += 1;
+      if (inflightRef.current === trimmed) {
+        inflightRef.current = null;
+      }
+    };
+  }, [urlRunId]);
 
   const proposed = data?.proposedMetrics;
   const applied = data?.appliedMetrics ?? (data?.mode === "applied" ? data?.proposedMetrics : undefined);
@@ -58,14 +140,16 @@ export function BusinessImpactClient() {
           onChange={(e) => setRunId(e.target.value)}
           aria-label="Recovery workflow run ID"
         />
-        <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}>
+        <Button type="button" variant="outline" onClick={() => void load(runId, true)} disabled={loading || !runId.trim()}>
           {loading ? "Loading…" : "Load metrics"}
         </Button>
       </div>
 
-      {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
+      {loading && !data ? <p className="text-sm text-muted-foreground">Loading impact metrics…</p> : null}
 
-      {!data && !error ? (
+      {error ? <ErrorState message={error} onRetry={() => void load(runId, true)} /> : null}
+
+      {!data && !error && !loading ? (
         <EmptyState
           title="Load a recovery workflow"
           description="Enter a recovery workflow run ID from Recovery Center or Mission Control to view grounded impact metrics."
