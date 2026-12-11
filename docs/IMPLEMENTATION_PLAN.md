@@ -6,7 +6,7 @@
 - [x] Landing page + dashboard shell + nav placeholders
 - [x] Env templates, docs, Cursor rules
 - [x] Lint / typecheck / production build green
-- [x] Public GitHub + Vercel deploy — https://github.com/dev-mudassir-ali/ServiceOps-AI · https://service-ops-ai.vercel.app/
+- [x] Public GitHub + Vercel deploy — https://github.com/ranamudassirali/ServiceOps-AI · https://service-ops-ai.vercel.app/
 
 ## Phase 2 — Data & tools ✅ (current)
 

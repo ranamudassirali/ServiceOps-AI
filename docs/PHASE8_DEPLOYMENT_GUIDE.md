@@ -253,7 +253,7 @@ Node.js version: match the Vercel project setting to the version in the dashboar
 
 ## 13. Final submission checks
 
-- [x] Public GitHub: https://github.com/dev-mudassir-ali/ServiceOps-AI (verify no secrets in tree).
+- [x] Public GitHub: https://github.com/ranamudassirali/ServiceOps-AI (verify no secrets in tree).
 - [x] Public Vercel: https://service-ops-ai.vercel.app/
 - [ ] Live workflows complete end-to-end for each judging session (judge browser).
 - [x] Live mode tested on production — see [LIVE_PRODUCTION_VERIFICATION.md](./LIVE_PRODUCTION_VERIFICATION.md).

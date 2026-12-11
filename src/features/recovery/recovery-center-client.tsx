@@ -378,7 +378,9 @@ export function RecoveryCenterClient() {
               ) : null}
               {runId ? (
                 <Link
-                  href={buildRecoveryImpactHref(runId)} className="text-sm font-medium text-primary hover:underline">
+                  href={buildRecoveryImpactHref(runId)}
+                  className="text-sm font-medium text-primary hover:underline"
+                >
                   Business Impact
                 </Link>
               ) : null}

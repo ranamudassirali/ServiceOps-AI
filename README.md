@@ -7,7 +7,7 @@ Autonomous operations command center for US field service businesses (HVAC first
 | | |
 |---|---|
 | **Live app** | https://service-ops-ai.vercel.app/ |
-| **Source** | https://github.com/dev-mudassir-ali/ServiceOps-AI |
+| **Source** | https://github.com/ranamudassirali/ServiceOps-AI |
 | **Verified live runs** | [docs/LIVE_PRODUCTION_VERIFICATION.md](docs/LIVE_PRODUCTION_VERIFICATION.md) (2026-11-29) |
 | **Judging execution** | Public production uses **live** LiteLLM (`LLM_EXECUTION_MODE=live`, `LLM_LIVE_ENABLED=true`) with DB budget + Phase 7 security controls |
 
@@ -166,7 +166,7 @@ Details: [docs/PHASE7_SECURITY_REPORT.md](docs/PHASE7_SECURITY_REPORT.md) · [do
 ## Local setup
 
 ```bash
-git clone https://github.com/dev-mudassir-ali/ServiceOps-AI.git
+git clone https://github.com/ranamudassirali/ServiceOps-AI.git
 cd ServiceOps-AI
 npm install
 cp .env.example .env.local   # never commit .env.local

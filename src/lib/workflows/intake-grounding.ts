@@ -128,9 +128,23 @@ export async function applyIntakeGrounding(params: {
     grounding.requestsRegisteredAddress ||
     !hasExplicitStreet;
 
-  const address = useRegistered
-    ? customerAddressJson(customer)
-    : (params.intake.address ?? customerAddressJson(customer));
+  const citesRegisteredStreet =
+    hasExplicitStreet &&
+    strippedRequest.toLowerCase().includes(customer.address_line1.toLowerCase());
+
+  if (!useRegistered && !params.intake.address && !citesRegisteredStreet) {
+    return {
+      ok: false,
+      intake: params.intake,
+      clarificationMessage:
+        "Please provide the full service street address (line1, city, state, and postal code) for this visit.",
+    };
+  }
+
+  const address =
+    useRegistered || citesRegisteredStreet
+      ? customerAddressJson(customer)
+      : params.intake.address!;
 
   const intake: IntakeOutput = {
     ...params.intake,

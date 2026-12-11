@@ -8,6 +8,8 @@ type DemoUiConfig = {
   executionMode: string;
   llmLiveEnabled: boolean;
   workspaceName: string;
+  liveConfigReady?: boolean;
+  liveConfigWarning?: string | null;
 };
 
 export function ExecutionModeIndicator() {
@@ -31,9 +33,14 @@ export function ExecutionModeIndicator() {
   if (!config) return null;
 
   return (
-    <div className="hidden items-center gap-2 lg:flex">
+    <div className="hidden max-w-md items-center gap-2 lg:flex">
       <span className="text-xs text-muted-foreground">{config.workspaceName}</span>
       <ExecutionModeBadge mode={config.executionMode} liveEnabled={config.llmLiveEnabled} />
+      {config.liveConfigWarning ? (
+        <span className="line-clamp-2 text-xs text-warning" title={config.liveConfigWarning}>
+          Live config incomplete
+        </span>
+      ) : null}
     </div>
   );
 }

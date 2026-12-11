@@ -5,7 +5,7 @@
 | Resource | URL |
 |----------|-----|
 | Production | https://service-ops-ai.vercel.app/ |
-| Public repository | https://github.com/dev-mudassir-ali/ServiceOps-AI |
+| Public repository | https://github.com/ranamudassirali/ServiceOps-AI |
 
 **Policy:** No API keys, service role tokens, or LiteLLM credentials appear in this file.
 

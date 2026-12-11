@@ -25,7 +25,7 @@
 
 | ID | Blocker | Severity | Mitigation |
 |----|---------|----------|------------|
-| B1 | ~~No GitHub remote~~ | Resolved | https://github.com/dev-mudassir-ali/ServiceOps-AI |
+| B1 | ~~No GitHub remote~~ | Resolved | https://github.com/ranamudassirali/ServiceOps-AI |
 | B2 | ~~No Vercel URL~~ | Resolved | https://service-ops-ai.vercel.app/ |
 | B3 | `ALLOWED_APP_ORIGINS` misconfiguration | Medium | Set canonical production origin(s) |
 | B3b | `DEMO_INIT_API_KEY` optional | Low | **Unset** on judging deploy — judges init without secret; set only for operator hardening |

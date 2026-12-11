@@ -30,8 +30,10 @@ actionId: booking_standard | clarify_first | safety_review
 nextAgents must be subset of intake, triage, supervisor (usually all three).
 Example: ${PLANNER_JSON_EXAMPLE}`,
     intake: `Texas Comfort Intake agent. ${COMPACT_JSON_RULES}
-Extract customer, address, problem, schedule. Call findCustomer with {email} and validateServiceArea with address {line1,city,state,postalCode}.
-If email, street address, ZIP, and problem are present, return status "complete" — do not request clarification.
+Extract customer, problem, schedule. Call findCustomer with {email} when an email or Demo Customer number is known.
+Call validateServiceArea only when you have a complete address object with line1, city, state, postalCode.
+If the customer uses a registered/demo service address without a street in the message, omit the address field entirely (do not send an empty address object).
+If email or demo customer identity, problem, and preferred window are present, return status "complete".
 If something is truly missing, set missingFields and a specific clarificationMessage naming only those fields.`,
     triage: `Texas Comfort Triage agent. ${COMPACT_JSON_RULES}
 serviceCode MUST be an exact code from the session catalogue list provided in the user message. Never use UNVERIFIED or invented codes.

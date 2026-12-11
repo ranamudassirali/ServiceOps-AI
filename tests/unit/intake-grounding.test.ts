@@ -102,6 +102,108 @@ describe("applyIntakeGrounding (live-shaped)", () => {
     }
   });
 
+  it("uses registered address when requested and intake omits address (live-shaped)", async () => {
+    const customer5 = { ...customer1, id: "55555555-5555-4555-8555-555555555555", email: "customer5@demo-texascomfort.example", address_line1: "205 Cedar Lane" };
+    vi.spyOn(customers, "findCustomer").mockImplementation(async (_ctx, raw) => {
+      const query = raw as { email?: string };
+      if (query.email === customer5.email) return { ok: true, data: customer5 };
+      return { ok: true, data: null };
+    });
+
+    const intakeAfterNormalize: IntakeOutput = {
+      ...baseIntake,
+      status: "complete",
+      customerRef: customer5.email,
+    };
+
+    const result = await applyIntakeGrounding({
+      ctx: { client: {}, demoSessionId: "s", sessionToken: "t" } as never,
+      intake: intakeAfterNormalize,
+      customerRequest:
+        "Hi, I'm Demo Customer 5. I need AC preventive maintenance at my registered service address. Schedule next week morning.",
+      catalog,
+      bookingChannel: "operations",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.intake.address?.line1).toBe(customer5.address_line1);
+      expect(result.intake.customerId).toBe(customer5.id);
+    }
+  });
+
+  it("accepts prose citing the customer's registered street when intake omits address", async () => {
+    vi.spyOn(customers, "findCustomer").mockResolvedValue({ ok: true, data: customer1 });
+
+    const result = await applyIntakeGrounding({
+      ctx: { client: {}, demoSessionId: "s", sessionToken: "t" } as never,
+      intake: { ...baseIntake, status: "complete", customerRef: customer1.email },
+      customerRequest:
+        "customer1@demo-texascomfort.example at 101 Main Street Dallas TX 75201 — AC not cooling upstairs, next week morning.",
+      catalog,
+      bookingChannel: "operations",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.intake.address?.line1).toBe(customer1.address_line1);
+    }
+  });
+
+  it("requires full address when an alternate street is requested but intake has no complete address", async () => {
+    vi.spyOn(customers, "findCustomer").mockResolvedValue({ ok: true, data: customer1 });
+
+    const result = await applyIntakeGrounding({
+      ctx: { client: {}, demoSessionId: "s", sessionToken: "t" } as never,
+      intake: { ...baseIntake, status: "complete", customerRef: customer1.email },
+      customerRequest:
+        "Demo Customer 1 needs AC diagnostic at 500 Oak Street next week morning (not the registered address).",
+      catalog,
+      bookingChannel: "operations",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.clarificationMessage).toMatch(/full service street address/i);
+    }
+  });
+
+  it("preserves a complete alternate address from intake", async () => {
+    vi.spyOn(customers, "findCustomer").mockResolvedValue({ ok: true, data: customer1 });
+    const alternate = { line1: "500 Oak Street", city: "Dallas", state: "TX", postalCode: "75204" };
+
+    const result = await applyIntakeGrounding({
+      ctx: { client: {}, demoSessionId: "s", sessionToken: "t" } as never,
+      intake: { ...baseIntake, status: "complete", customerRef: customer1.email, address: alternate },
+      customerRequest: "Demo Customer 1 needs AC diagnostic at 500 Oak Street next week morning.",
+      catalog,
+      bookingChannel: "operations",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.intake.address?.line1).toBe(alternate.line1);
+    }
+  });
+
+  it("does not fabricate customer when identity is unknown", async () => {
+    vi.spyOn(customers, "findCustomer").mockResolvedValue({ ok: true, data: null });
+
+    const result = await applyIntakeGrounding({
+      ctx: { client: {}, demoSessionId: "s", sessionToken: "t" } as never,
+      intake: baseIntake,
+      customerRequest: "AC not cooling next week morning.",
+      catalog,
+      bookingChannel: "operations",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.customer).toBeNull();
+      expect(result.intake.customerId).toBeUndefined();
+    }
+  });
+
   it("binds portal channel to registered address even when agent proposes a street", async () => {
     vi.spyOn(customers, "findCustomer").mockResolvedValue({ ok: true, data: customer1 });
 

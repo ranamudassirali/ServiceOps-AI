@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { createLlmClient } from "@/lib/llm/client";
 import { assertAllowedProviderModel } from "@/lib/llm/model-allowlist";
+import { serializeProviderCompletionBody } from "@/lib/llm/provider-request-normalize";
 import type { ProviderCompletionRequest, ProviderCompletionResult } from "@/lib/llm/types";
 import { ProviderError } from "@/lib/llm/types";
 
@@ -18,12 +19,20 @@ export async function completeWithLiveProvider(
     );
   }
 
-  const response = await client.chat.completions.create({
+  const body = serializeProviderCompletionBody({
     model: request.model,
     messages: request.messages,
     tools: request.tools,
-    max_tokens: request.maxOutputTokens,
+    maxOutputTokens: request.maxOutputTokens,
     temperature: request.temperature ?? 0.2,
+  });
+
+  const response = await client.chat.completions.create({
+    model: body.model,
+    messages: body.messages,
+    max_tokens: body.max_tokens,
+    temperature: body.temperature,
+    ...(body.tools?.length ? { tools: body.tools } : {}),
   });
 
   const choice = response.choices[0];

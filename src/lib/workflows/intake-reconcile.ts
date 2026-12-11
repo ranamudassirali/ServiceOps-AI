@@ -1,5 +1,6 @@
 import type { IntakeOutput } from "@/lib/agents/schemas";
 import type { ToolExecutionAudit } from "@/lib/agents/tool-bridge";
+import { intakeEvidenceSufficient } from "@/lib/llm/agent-tool-loop-bounds";
 
 const EMAIL_PATTERN = /[\w.+-]+@demo-texascomfort\.example|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i;
 const POSTAL_PATTERN = /\b\d{5}(?:-\d{4})?\b/;
@@ -76,10 +77,7 @@ export function reconcileIntakeOutput(
   };
 }
 
+/** @deprecated prefer intakeEvidenceSufficient with tool audit context */
 export function intakeRequestLooksComplete(customerRequest: string): boolean {
-  const email = EMAIL_PATTERN.test(customerRequest);
-  const postal = POSTAL_PATTERN.test(customerRequest);
-  const street = /\d+\s+[\w\s]+(?:street|st|avenue|ave|road|rd)/i.test(customerRequest);
-  const problem = /ac|cooling|heat|diagnostic|furnace/i.test(customerRequest);
-  return email && postal && street && problem;
+  return intakeEvidenceSufficient(customerRequest, []);
 }

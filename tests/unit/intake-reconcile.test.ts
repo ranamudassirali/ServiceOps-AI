@@ -36,4 +36,10 @@ describe("intake reconcile", () => {
     const request = DEMO_EXAMPLE_REQUESTS.find((r) => r.id === "ac_booking")!.text;
     expect(intakeRequestLooksComplete(request)).toBe(true);
   });
+
+  it("detects Demo Customer registered-address PM request without street in text", () => {
+    const request =
+      "Hi, I'm Demo Customer 5. I need AC preventive maintenance at my registered service address. Please schedule a visit next week in the morning.";
+    expect(intakeRequestLooksComplete(request)).toBe(true);
+  });
 });

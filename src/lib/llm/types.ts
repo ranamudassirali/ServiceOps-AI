@@ -56,7 +56,8 @@ export class ProviderError extends Error {
 }
 
 export const WORKFLOW_LLM_LIMITS = {
-  maxRequestsPerWorkflow: 10,
+  /** Live booking: planner + intake/triage tool loops + supervisor validation can exceed 10 provider calls. */
+  maxRequestsPerWorkflow: 14,
   maxReplanAttempts: 2,
   maxCustomerRequestChars: 2000,
   maxToolIterationsPerAgent: 6,

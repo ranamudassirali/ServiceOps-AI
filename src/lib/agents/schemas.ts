@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeIntakeParsedValue } from "@/lib/workflows/intake-output-normalize";
 
 export const plannerActionIdSchema = z.enum(["booking_standard", "clarify_first", "safety_review"]);
 
@@ -22,7 +23,7 @@ const addressSchema = z.object({
   postalCode: z.string(),
 });
 
-export const intakeOutputSchema = z.object({
+const intakeOutputBaseSchema = z.object({
   status: z.enum(["complete", "needs_clarification"]),
   customerRef: z.string().optional(),
   customerId: z.string().uuid().optional(),
@@ -37,6 +38,11 @@ export const intakeOutputSchema = z.object({
   missingFields: z.array(z.string()).default([]),
   clarificationMessage: z.string().optional(),
 });
+
+export const intakeOutputSchema = z.preprocess(
+  normalizeIntakeParsedValue,
+  intakeOutputBaseSchema,
+);
 
 export type IntakeOutput = z.infer<typeof intakeOutputSchema>;
 

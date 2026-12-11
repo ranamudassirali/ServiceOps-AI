@@ -2,6 +2,14 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { z } from "zod";
 import type { ToolContext } from "@/lib/tools/context";
 import type { BookingAgentRole } from "@/lib/agents/schemas";
+import {
+  buildCachedToolResultPayload,
+  duplicateToolCallNudgeMessage,
+  findPriorSuccessfulToolAudit,
+  repeatedIdenticalToolCallCount,
+  shouldForceStructuredOnlyTurn,
+  structuredOutputNudgeMessage,
+} from "@/lib/llm/agent-tool-loop-bounds";
 import { compactStructuredRetryPrompt, getBookingAgentDefinition } from "@/lib/agents/definitions";
 import { executeAgentTool, toolsForAgent, type ToolExecutionAudit } from "@/lib/agents/tool-bridge";
 import { completeLlm, type LlmProviderContext } from "@/lib/llm/provider";
@@ -54,10 +62,21 @@ export async function runAgentToolLoop<T>(params: {
   let executionMode: "mock" | "live" = "mock";
   let iterations = 0;
   let correctiveRetries = 0;
+  let structuredNudgeSent = false;
 
   for (let i = 0; i < WORKFLOW_LLM_LIMITS.maxToolIterationsPerAgent; i += 1) {
     iterations += 1;
     assertRequestBudget(budget);
+
+    const forceStructuredOnly = shouldForceStructuredOnlyTurn(params.role, i, params.userPrompt, toolAudits);
+
+    if (forceStructuredOnly && !structuredNudgeSent) {
+      structuredNudgeSent = true;
+      messages.push({ role: "user", content: structuredOutputNudgeMessage(params.role) });
+    }
+
+    /** Bedrock requires `tools` when message history contains tool_calls/results (see provider-request-normalize). */
+    const toolsThisTurn = providerTools;
 
     let completion;
     let lastUsage: LlmUsageRecord | undefined;
@@ -81,7 +100,7 @@ export async function runAgentToolLoop<T>(params: {
           {
             model: params.model,
             messages,
-            tools: providerTools,
+            tools: toolsThisTurn,
             maxOutputTokens: params.maxOutputTokens,
           },
         );
@@ -109,6 +128,42 @@ export async function runAgentToolLoop<T>(params: {
 
     if (assistantMsg.tool_calls?.length) {
       for (const tc of assistantMsg.tool_calls) {
+        const priorOk = findPriorSuccessfulToolAudit(toolAudits, tc.function.name, tc.function.arguments);
+        const repeatCount = repeatedIdenticalToolCallCount(toolAudits, tc.function.name, tc.function.arguments);
+
+        if (priorOk) {
+          if (repeatCount >= 1) {
+            messages.push({
+              role: "user",
+              content: duplicateToolCallNudgeMessage(tc.function.name),
+            });
+          }
+          messages.push({
+            role: "tool",
+            tool_call_id: tc.id,
+            content: JSON.stringify(buildCachedToolResultPayload(priorOk)),
+          });
+          continue;
+        }
+
+        if (forceStructuredOnly) {
+          messages.push({
+            role: "tool",
+            tool_call_id: tc.id,
+            content: JSON.stringify({
+              ok: false,
+              errors: [
+                {
+                  code: "STRUCTURED_OUTPUT_ONLY",
+                  message:
+                    "Tool calls are closed for this turn. Return only the final minified JSON object required by the schema.",
+                },
+              ],
+            }),
+          });
+          continue;
+        }
+
         const { toolResult, audit } = await executeAgentTool(
           params.role,
           tc.function.name,
@@ -132,6 +187,13 @@ export async function runAgentToolLoop<T>(params: {
           tool_call_id: tc.id,
           content: JSON.stringify(toolResult),
         });
+
+        if (repeatCount >= 1) {
+          messages.push({
+            role: "user",
+            content: duplicateToolCallNudgeMessage(tc.function.name),
+          });
+        }
       }
       continue;
     }
